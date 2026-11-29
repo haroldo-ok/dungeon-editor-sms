@@ -1,0 +1,167 @@
+; SMS Dungeon - screen layouts.  tools/gen.py compiles this file; edit and
+; rebuild (make) to move anything on screen.  No C changes needed.
+;
+; Each [screen] is a 32x24 grid of 8x8 tiles, one text line per row (short
+; lines are padded with spaces).  In the grid:
+;
+;   UPPERCASE, digits and  ! ' + , - . / : > ?   literal text, drawn as is
+;   # or @      a frame: each group of '#' (or of '@') must be the outline
+;               of a rectangle; corners and edges are picked automatically.
+;               Use '@' for a frame that touches a '#' frame.
+;   v           the 3D view: a 16x12 block, at the same place in every screen
+;   m           the minimap: any block; each tile is one map cell, centred on
+;               you (odd sizes centre best).  Screens without it hide it.
+;   lowercase   live fields, drawn by the game.  A field is a run of its
+;               letter; the run's length is checked against what it shows.
+;
+;     field  shows                              width        screens
+;     n      level name                         >= 9         any
+;     h      HP as 24/24                        5            explore battle status
+;     p      MP as 06/06                        5            explore battle status
+;     l      hero level                         2            explore battle status ending
+;     k      keys                               1            explore
+;     i      potions strip  POT01 ETH00 ELX00   6 per kind-1 explore status
+;     g      gold                               4            explore ending
+;     s      message box: 2 rows               >= 22         any (shared, see below)
+;     u      menu row                           >= 26        battle (shared)
+;     w      menu hint "L/R CHOOSE  1 OK  2 BACK" >= 24      battle (shared)
+;     e      enemy group name                   >= 17        battle
+;     x / q  experience / next level            4            status
+;     a / d  attack / defence                   2            status
+;     r / o  weapon / armour name               12           status
+;     f / t  foes slain / steps                 3 / 5        ending
+;
+; s, u and w are shared: a screen without them uses the explore screen's,
+; then the battle screen's (menus pop up over the explore screen, etc.).
+; Rows with a message box, menu row or hint hold nothing else.
+;
+; The other screens are drawn over the explore screen: rows identical to the
+; explore screen's are left alone, text rows that differ are cleared and
+; redrawn, and in rows with the view or a frame only the differences are
+; drawn (the title hides the minimap this way).
+
+[explore]
+       SMS DUNGEON nnnnnnnnnnnn
+
+@@@@@@@##################
+@mmmmm@#vvvvvvvvvvvvvvvv#
+@mmmmm@#vvvvvvvvvvvvvvvv#
+@mmmmm@#vvvvvvvvvvvvvvvv#
+@mmmmm@#vvvvvvvvvvvvvvvv#
+@mmmmm@#vvvvvvvvvvvvvvvv#
+@@@@@@@#vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       ##################
+   HP hhhhh   MP ppppp   LV ll
+   Kk iiiiiiiiiiiiiiiii Ggggg
+
+   sssssssssssssssssssssssssss
+   sssssssssssssssssssssssssss
+
+  1 USE  1+L/R STRAFE  2 MENU
+  UP/DOWN WALK   L/R TURN
+
+[battle]
+       SMS DUNGEON nnnnnnnnnnnn
+
+@@@@@@@##################
+@mmmmm@#vvvvvvvvvvvvvvvv#
+@mmmmm@#vvvvvvvvvvvvvvvv#
+@mmmmm@#vvvvvvvvvvvvvvvv#
+@mmmmm@#vvvvvvvvvvvvvvvv#
+@mmmmm@#vvvvvvvvvvvvvvvv#
+@@@@@@@#vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       ##################
+   HP hhhhh   MP ppppp   LV ll
+   eeeeeeeeeeeeeeeeeeeeeeee
+
+   sssssssssssssssssssssssssss
+   sssssssssssssssssssssssssss
+
+  uuuuuuuuuuuuuuuuuuuuuuuuuuuuu
+   wwwwwwwwwwwwwwwwwwwwwwww
+
+[status]
+       SMS DUNGEON nnnnnnnnnnnn
+
+@@@@@@@##################
+@mmmmm@#vvvvvvvvvvvvvvvv#
+@mmmmm@#vvvvvvvvvvvvvvvv#
+@mmmmm@#vvvvvvvvvvvvvvvv#
+@mmmmm@#vvvvvvvvvvvvvvvv#
+@mmmmm@#vvvvvvvvvvvvvvvv#
+@@@@@@@#vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       ##################
+   LV ll  XP xxxx  NEXT qqqq
+   HP hhhhh   MP ppppp
+   ATTACK aa   DEFENSE dd
+   WEAPON rrrrrrrrrrrr
+   ARMOR  oooooooooooo
+   iiiiiiiiiiiiiiiii
+
+   PRESS A BUTTON
+
+[ending]
+       SMS DUNGEON nnnnnnnnnnnn
+
+@@@@@@@##################
+@mmmmm@#vvvvvvvvvvvvvvvv#
+@mmmmm@#vvvvvvvvvvvvvvvv#
+@mmmmm@#vvvvvvvvvvvvvvvv#
+@mmmmm@#vvvvvvvvvvvvvvvv#
+@mmmmm@#vvvvvvvvvvvvvvvv#
+@@@@@@@#vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       ##################
+   LEVEL ll  FOES SLAIN fff
+   GOLD  gggg  STEPS ttttt
+
+   sssssssssssssssssssssssssss
+   sssssssssssssssssssssssssss
+
+[title]
+
+
+       ##################
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       #vvvvvvvvvvvvvvvv#
+       ##################
+
+         THE LOST CROWN
+
+        PRESS 1 TO BEGIN
+
+
+   A SEGA MASTER SYSTEM QUEST

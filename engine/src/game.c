@@ -1,0 +1,852 @@
+/* SMS Dungeon - a first-person grid dungeon crawler for the Sega Master System.
+   Grid movement with smooth interpolated steps/turns, real-time texture mapped
+   walls, floor and ceiling, sky wherever a cell has no ceiling, doors, keys,
+   secret walls, an automap and monsters drawn as depth-tested billboards.
+   Levels, monsters, items and events are data (tools/content.py -> gen.c):
+   this file runs them - events are small scripts (run_event).             */
+#include <SMSlib.h>
+#include "engine.h"
+#include "core.h"
+#include "game.h"
+#include "music.h"
+
+SMS_EMBED_SEGA_ROM_HEADER(9999, 0);
+SMS_EMBED_SDSC_HEADER_AUTO_DATE(1, 1, "Claude", "SMS Dungeon", "First-person textured dungeon crawler");
+
+__sfr __at 0xBE VDP_DATA2;
+__sfr __at 0xBF VDP_CTRL2;
+__sfr __at 0x7F PSG_PORT;
+
+static const signed char DX[4] = { 0, 1, 0, -1 };
+static const signed char DY[4] = { -1, 0, 1, 0 };
+
+
+#define WAKE_DIST  7
+#define IDLE_TICK  100      /* VBlanks between monster moves while you wait  */
+
+/* ---- game state (globals so the test harness can read/poke them) ---------- */
+unsigned char dead, ai_off, map_open, battle_pending, in_battle, ending_pending;
+unsigned char anim_len, anim_pos;
+unsigned char seq_cx[16], seq_cy[16], seq_f[16], seq_pose[16];
+unsigned char back_buf;
+unsigned int last_action;
+unsigned int moves, turns, bumps, uses, hits_taken, kills;
+unsigned int pad, prev_pad;
+unsigned char b1_armed, b1_used;     /* button 1: tap = use, held + L/R = strafe */
+unsigned char game_ready;
+unsigned char last_msg;              /* id of the last event message (tests)  */
+unsigned char rng;
+
+unsigned char rnd(void)
+{
+    rng ^= rng << 3; rng ^= rng >> 5; rng ^= rng << 1;
+    return rng;
+}
+
+/* the HUD, screens and the minimap: hud.c */
+
+/* ---- sound ----------------------------------------------------------------
+   Effects come from sfx_tab (content bank): tone effects use PSG channel 0,
+   noise effects the noise channel, so they never cut the music (channels 1-2).
+   Each has a start volume, a length, a decay rate and (tone) a pitch sweep. */
+unsigned char sfx_timer, sfx_atten, sfx_decay, sfx_cnt, tone_timer, tone_atten, tone_decay, tone_cnt;
+signed char tone_sweep;
+unsigned int tone_per;
+
+/* PSG writes are di-guarded: the VBlank interrupt drives the music channels
+   and a latch/data pair must not be split by it */
+static void tone_period(void)
+{
+    __asm__("di");
+    PSG_PORT = 0x80 | (tone_per & 15);
+    PSG_PORT = (tone_per >> 4) & 0x3F;
+    __asm__("ei");
+}
+
+void sfx_play(unsigned char id)
+{
+    const unsigned char *s = sfx_tab + (id << 3);
+    if (s[0]) {                              /* noise                          */
+        __asm__("di");
+        PSG_PORT = 0xE0 | (s[1] & 7);
+        PSG_PORT = 0xF0 | s[3];
+        __asm__("ei");
+        sfx_atten = s[3]; sfx_timer = s[4]; sfx_decay = s[5]; sfx_cnt = 0;
+    } else {
+        tone_per = s[1] | (s[2] << 8);
+        tone_period();
+        PSG_PORT = 0x90 | s[3];
+        tone_atten = s[3]; tone_timer = s[4]; tone_decay = s[5]; tone_cnt = 0;
+        tone_sweep = (signed char)s[6];
+    }
+}
+
+void sfx_update(void)
+{
+    if (sfx_timer) {
+        sfx_timer--;
+        if (++sfx_cnt >= sfx_decay) { sfx_cnt = 0; if (sfx_atten < 15) sfx_atten++; }
+        PSG_PORT = 0xF0 | (sfx_timer ? sfx_atten : 15);
+    }
+    if (tone_timer) {
+        tone_timer--;
+        if (tone_sweep) { tone_per = (tone_per + tone_sweep) & 1023; tone_period(); }
+        if (++tone_cnt >= tone_decay) { tone_cnt = 0; if (tone_atten < 15) tone_atten++; }
+        PSG_PORT = 0x90 | (tone_timer ? tone_atten : 15);
+    }
+}
+
+/* ---- world queries -------------------------------------------------------- */
+static unsigned char cell(unsigned char x, unsigned char y)
+{
+    return map_ram[((y & 15) << 4) | (x & 15)];
+}
+
+/* open a wall / door for good: the live map plus the level's opened bits */
+static void open_cell(unsigned char x, unsigned char y)
+{
+    unsigned char i = ((y & 15) << 4) | (x & 15);
+    map_ram[i] = level_open[level];
+    OPENED(level)[i >> 3] |= 1 << (i & 7);
+}
+
+/* rebuild a level's live map: ROM map + whatever was opened since */
+static void load_level_map(unsigned char l)
+{
+    const unsigned char *src = (const unsigned char *)MAP_DATA + ((unsigned int)l << 8);
+    unsigned char i = 0, o = level_open[l], t = level_theme[l];
+    MAP_SLOT2(DATA_BANK);                    /* the maps live in the data bank   */
+    do {
+        map_ram[i] = (OPENED(l)[i >> 3] & (1 << (i & 7))) ? o : src[i];
+    } while (++i);
+    minimap_tiles(t);                        /* recoloured per texture set      */
+    CONTENT_ON();
+    render_set_theme(t);
+}
+
+static void engage(unsigned char i);
+
+/* index of a live monster on this level at x,y, or 0xFF */
+static unsigned char monster_at(unsigned char x, unsigned char y)
+{
+    unsigned char i;
+    for (i = OBJ_FIRST; i < OBJ_END; i++)
+        if (IS_MONSTER(obj_type[i]) && obj_x[i] == x && obj_y[i] == y)
+            return i;
+    return 0xFF;
+}
+
+/* index of a live object (any type) on this level at x,y, or 0xFF */
+static unsigned char obj_at(unsigned char x, unsigned char y, unsigned char type)
+{
+    unsigned char i;
+    for (i = OBJ_FIRST; i < OBJ_END; i++)
+        if (obj_type[i] && obj_x[i] == x && obj_y[i] == y &&
+            (!type || obj_type[i] == type))
+            return i;
+    return 0xFF;
+}
+
+static void mark_visited(void)
+{
+    VISITED(level)[(py << 1) | (px >> 3)] |= 1 << (px & 7);
+}
+
+static unsigned char is_visited(unsigned char l, unsigned char x, unsigned char y)
+{
+    return VISITED(l)[(y << 1) | (x >> 3)] & (1 << (x & 7));
+}
+
+/* ---- rendering glue ------------------------------------------------------- */
+
+/* the decoration on x,y of this level (its kind), or 0 */
+static unsigned char decor_at(unsigned char x, unsigned char y)
+{
+    unsigned char i, c = (y << 4) | x;
+    for (i = dec_start[level]; i < dec_start[level + 1]; i++)
+        if (dec_cell[i] == c) return dec_kind[i];
+    return 0;
+}
+
+static unsigned char ahead(signed char dx, signed char dy, unsigned char f)
+{
+    switch (f & 3) {
+    case 0:  return dy <= 0;
+    case 1:  return dx >= 0;
+    case 2:  return dy >= 0;
+    default: return dx <= 0;
+    }
+}
+
+/* objects (monsters, props) within reach, then the scenery in front of the
+   camera - for a turn pose also what lies to the right - up to MAX_VIS */
+static void build_visible(unsigned char cx, unsigned char cy)
+{
+    unsigned char i, t;
+    vis_n = 0;
+    vis_direct = 0;
+    for (i = OBJ_FIRST; i < OBJ_END && vis_n < MAX_VIS; i++) {
+        signed char dx, dy;
+        t = obj_type[i];
+        if (!t) continue;
+        dx = obj_x[i] - cx; dy = obj_y[i] - cy;
+        if (dx < -12 || dx > 12 || dy < -12 || dy > 12) continue;
+        vis_x[vis_n] = obj_x[i];
+        vis_y[vis_n] = obj_y[i];
+        vis_type[vis_n] = kind_cls[t];        /* scale class + sprite frame: gen.c */
+        vis_frame[vis_n] = kind_frame[t] + obj_frame[i];
+        vis_n++;
+    }
+    for (i = dec_start[level]; i < dec_start[level + 1] && vis_n < MAX_VIS; i++) {
+        unsigned char c = dec_cell[i], x = c & 15, y = c >> 4;
+        signed char dx = x - cx, dy = y - cy;
+        if (!ahead(dx, dy, r_f) && !(r_pose >= 11 && ahead(dx, dy, r_f + 1))) continue;
+        t = dec_kind[i];
+        vis_x[vis_n] = x;
+        vis_y[vis_n] = y;
+        vis_type[vis_n] = kind_cls[t];
+        vis_frame[vis_n] = kind_frame[t];
+        vis_n++;
+    }
+}
+
+void present(unsigned char cx, unsigned char cy, unsigned char f, unsigned char pose)
+{
+    while (flip_pending) ;           /* back buffer still on screen?          */
+    r_buf = back_buf;
+    render_upload();
+    pend_buf = back_buf; pend_cx = cx; pend_cy = cy; pend_f = f; pend_pose = pose;
+    flip_pending = 1;
+    back_buf ^= 1;
+}
+
+void render_and_flip(unsigned char cx, unsigned char cy, unsigned char f, unsigned char pose)
+{
+    r_cx = cx; r_cy = cy; r_f = f; r_pose = pose;
+    build_visible(cx, cy);
+    render_frame();                  /* RAM work overlaps the previous flip   */
+    present(cx, cy, f, pose);
+}
+
+/* ---- automap: drawn straight into the view framebuffer ---------------------- */
+static void fb_px(unsigned char x, unsigned char y, unsigned char c)
+{
+    unsigned char *p = (unsigned char *)(((unsigned int)(FB_PAGE + (x >> 2)) << 8) |
+                                         (((x >> 1) & 1) << 7) | (x & 1)) + 2 * y;
+    *p = (x & 1) ? c : (c << 4);
+}
+
+static unsigned char map_colour(unsigned char m)    /* per texture set, from gen.c */
+{
+    return theme_mapcol[((unsigned int)level_theme[level] << 5) + (m & 31)];
+}
+
+static void draw_automap(void)
+{
+    unsigned char x, y, i, j;
+    for (x = 0; x < 64; x++)
+        for (y = 0; y < 48; y++) fb_px(x, y, 0);
+    for (y = 0; y < 16; y++)
+        for (x = 0; x < 16; x++) {
+            unsigned char known = is_visited(level, x, y), c;
+            if (!known) {            /* walls next to a visited cell are known too */
+                if ((x > 0 && is_visited(level, x - 1, y)) || (x < 15 && is_visited(level, x + 1, y)) ||
+                    (y > 0 && is_visited(level, x, y - 1)) || (y < 15 && is_visited(level, x, y + 1)))
+                    known = cell(x, y) >= 16;
+            }
+            if (!known) continue;
+            c = map_colour(cell(x, y));
+            for (j = 0; j < 3; j++)
+                for (i = 0; i < 3; i++) fb_px(8 + x * 3 + i, y * 3 + j, c);
+        }
+    /* player: white block with a red dot on the side it faces */
+    for (j = 0; j < 3; j++)
+        for (i = 0; i < 3; i++) fb_px(8 + px * 3 + i, py * 3 + j, 3);
+    fb_px(8 + px * 3 + 1 + DX[pf], py * 3 + 1 + DY[pf], 4);
+    present(px, py, pf, 0xFF);
+}
+
+static void calm_monsters(void);
+
+void open_automap(void)
+{
+    map_open = 1;
+    message(text_map);
+    draw_automap();
+}
+
+/* ---- title & ending ----------------------------------------------------------
+   Both draw a 3D view, then stamp a logo (runs of x, y, length, colour from
+   the data bank, mapped into slot 2 - free between render and upload).     */
+#define TITLE_SKIP (*(volatile unsigned int *)0xDAF0)  /* test hook: 0x5A17 skips the title */
+unsigned char in_title, ending_seen, in_ending;
+unsigned char dbg_level = 0xFF;      /* test hook: poke a level number to jump there */
+
+static void stamp(unsigned int rle_addr)
+{
+    const unsigned char *r = (const unsigned char *)rle_addr;
+    MAP_SLOT2(DATA_BANK);
+    while (r[0] != 0xFF) {
+        unsigned char x = r[0], n = r[2];
+        while (n--) fb_px(x++, r[1], r[3]);
+        r += 4;
+    }
+    CONTENT_ON();
+}
+
+static void render_stamped(unsigned char cx, unsigned char cy, unsigned char f, unsigned char pose, unsigned int rle)
+{
+    r_cx = cx; r_cy = cy; r_f = f; r_pose = pose;
+    build_visible(cx, cy);
+    render_frame();
+    stamp(rle);
+    present(cx, cy, f, 0xFE);
+}
+
+/* logo over a slow 360-degree turn in the keep's courtyard */
+static void title_screen(void)
+{
+    static const unsigned char ROT[6] = { 0, 11, 12, 13, 14, 15 };
+    unsigned char f = 1, k = 0;
+    if (TITLE_SKIP == 0x5A17) return;
+    in_title = 1;
+    music_play(MUS_TITLE);
+    draw_screen(S_TITLE);
+    poll_presses();
+    for (;;) {
+        render_stamped(9, 9, f, ROT[k], LOGO_RLE);
+        if (++k == 6) { k = 0; f = (f + 1) & 3; }
+        if (poll_presses() & (PORT_A_KEY_1 | PORT_A_KEY_2)) break;
+    }
+    in_title = 0;
+    SFX_PICKUP();
+}
+
+static void new_game(void);
+
+/* title, then CONTINUE / NEW GAME when the cartridge holds a save */
+static void start_menu(void)
+{
+    static const char * const TITLE_MENU[2] = { "CONTINUE", "NEW GAME" };
+    new_game();                      /* level 1: the title shows its courtyard */
+    title_screen();
+    music_play(level_music[level]);
+    draw_explore_hud();
+    if (save_valid()) {
+        while (anim_pos < anim_len) { render_and_flip(seq_cx[anim_pos], seq_cy[anim_pos], seq_f[anim_pos], seq_pose[anim_pos]); anim_pos++; }
+        message("A SAVED ADVENTURE WAS|FOUND IN THE CARTRIDGE");
+        if (ui_menu((const char **)TITLE_MENU, 2) == 0) { load_game(); return; }
+        draw_explore_hud();
+    }
+    message(text_intro);
+}
+
+static void ending_say(const char *s)
+{
+    unsigned char n = bt_say_frames * 3;
+    message(s);
+    poll_presses();
+    while (n--) {
+        SMS_waitForVBlank();
+        sfx_update();
+        if (poll_presses() & (PORT_A_KEY_1 | PORT_A_KEY_2)) break;
+    }
+}
+
+static void ending(void)
+{
+    ending_pending = 0;
+    in_ending = 1;
+    music_play(MUS_ENDING);
+    ending_say(text_ending[0]);
+    ending_say(text_ending[1]);
+    draw_screen(S_ENDING);
+    if (fld(F_L)) print_num2(fx, fy, plv);
+    if (fld(F_F)) print_num(fx, fy, kills, 3);
+    if (fld(F_G)) print_num(fx, fy, gold, 4);
+    if (fld(F_T)) print_num(fx, fy, moves, 5);
+    ending_say(text_ending[2]);
+    render_stamped(px, py, (pf + 2) & 3, 0, THE_END_RLE);   /* look back into the hall */
+    message("PRESS 1 TO RETURN|TO THE TITLE");
+    poll_presses();
+    while (!(poll_presses() & PORT_A_KEY_1)) { SMS_waitForVBlank(); sfx_update(); }
+    ending_seen = 1;
+    in_ending = 0;
+    start_menu();
+}
+
+/* ---- movement sequences -----------------------------------------------------
+   Poses: 0 rest, 1..5 forward k/6, 6..10 right k/6, 11..15 turned right k*15deg,
+   16..21 the quarter steps of quick mode; all relative to a base cell + facing. */
+void push(unsigned char cx, unsigned char cy, unsigned char f, unsigned char pose)
+{
+    seq_cx[anim_len] = cx; seq_cy[anim_len] = cy; seq_f[anim_len] = f; seq_pose[anim_len] = pose;
+    anim_len++;
+}
+
+void redraw(void)             /* re-render the resting view            */
+{
+    anim_len = 0; anim_pos = 0;
+    push(px, py, pf, 0);
+}
+
+static const unsigned char SEQ[2][3][5] = {
+    { { 1, 2, 3, 4, 5 }, { 6, 7, 8, 9, 10 }, { 11, 12, 13, 14, 15 } },   /* smooth */
+    { { 16, 3, 17 },     { 18, 8, 19 },      { 20, 13, 21 } },           /* quick  */
+};
+static const unsigned char SEQ_LEN[2] = { 5, 3 };
+
+/* after the save block was copied back into RAM */
+void after_load(void)
+{
+    unsigned char i;
+    load_level_map(level);
+    for (i = 0; i < MAX_OBJ; i++) obj_frame[i] = 0;
+    dead = 0; map_open = 0; in_battle = 0; battle_pending = 0xFF;
+    music_play(level_music[level]);
+    draw_explore_hud();
+    redraw();
+}
+
+static void change_level(unsigned char l, unsigned char x, unsigned char y, unsigned char f)
+{
+    level = l;
+    load_level_map(l);
+    music_play(level_music[l]);
+    px = x; py = y; pf = f;
+    mark_visited();
+}
+
+/* ---- events -------------------------------------------------------------------
+   Each event is a cell + a little script of actions (OP_* in gen.h, written in
+   tools/content.py).  On an open cell it runs when you step there; on a wall
+   cell (stairs, a lever) when you walk into it or use it.                    */
+
+/* the event on x,y of this level, or 0xFF */
+static unsigned char event_at(unsigned char x, unsigned char y)
+{
+    unsigned char i;
+    for (i = ev_start[level]; i < ev_start[level + 1]; i++)
+        if (ev_x[i] == x && ev_y[i] == y) return i;
+    return 0xFF;
+}
+
+static unsigned char ev_spent(unsigned char e)  /* a one-shot event that already ran */
+{
+    return ev_once[e] && (ev_done[e >> 3] & (1 << (e & 7)));
+}
+
+static void give(unsigned char *v, unsigned char n)
+{
+    *v = *v + n > 99 ? 99 : *v + n;
+}
+
+/* runs event e; returns 0 if there was nothing to do */
+static unsigned char run_event(unsigned char e)
+{
+    const unsigned char *p;
+    unsigned char k, ex = ev_x[e], ey = ev_y[e], need_redraw = 0, need_inv = 0;
+    if (ev_spent(e)) return 0;
+    ev_done[e >> 3] |= 1 << (e & 7);
+    p = ev_script + ev_code[e];
+    for (;;) {
+        switch (*p++) {
+        case OP_MSG:
+            last_msg = *p;
+            message_id(*p++);
+            break;
+        case OP_ITEM:   give(&items[p[0]], p[1]); p += 2; need_inv = 1; break;
+        case OP_KEYS:   give(&nkeys, *p++); need_inv = 1; break;
+        case OP_GOLD:   gold += p[0] | ((unsigned int)p[1] << 8); p += 2; need_inv = 1; break;
+        case OP_HEAL:   hp = maxhp; mp = maxmp; draw_status(); break;
+        case OP_TELE:
+            px = p[0]; py = p[1]; pf = p[2]; p += 3;
+            mark_visited();
+            need_redraw = 1;
+            break;
+        case OP_STAIRS:
+            change_level(p[0], p[1], p[2], p[3]); p += 4;
+            need_inv = need_redraw = 1;          /* level name on the top line     */
+            break;
+        case OP_TAKE:
+            k = obj_at(ex, ey, 0);
+            if (k != 0xFF) obj_type[k] = 0;
+            need_redraw = 1;
+            break;
+        case OP_OPEN:   open_cell(p[0], p[1]); p += 2; need_redraw = 1; break;
+        case OP_SOUND:
+            sfx_play(*p++);
+            break;
+        case OP_WIN:    won = 1; ending_pending = 1; break;
+        default:        goto done;               /* OP_END */
+        }
+    }
+done:
+    if (need_inv) draw_inventory();
+    if (need_redraw) redraw();
+    return 1;
+}
+
+/* the event in the wall cell ahead, if it still has something to do */
+static unsigned char wall_event(unsigned char x, unsigned char y)
+{
+    unsigned char e = event_at(x, y);
+    return (e != 0xFF && !ev_spent(e)) ? e : 0xFF;
+}
+
+/* the player has just arrived on px,py */
+static void enter_cell(void)
+{
+    unsigned char e = event_at(px, py);
+    mark_visited();
+    clear_message();
+    if (e != 0xFF) run_event(e);
+}
+
+static void start_move(signed char dx, signed char dy, unsigned char base_first, unsigned char kind)
+{
+    calm_monsters();
+    unsigned char nx = px + dx, ny = py + dy, k, n = SEQ_LEN[quick_mode], m = cell(nx, ny);
+    const unsigned char *sq = SEQ[quick_mode][kind];
+    anim_len = 0; anim_pos = 0;
+    if (m >= 16 && kind == 0 && base_first) {   /* walking into stairs, a lever... */
+        k = wall_event(nx, ny);
+        if (k != 0xFF) { run_event(k); moves++; return; }
+    }
+    k = monster_at(nx, ny);
+    if (k != 0xFF) {                         /* walking into a monster: fight  */
+        engage(k);
+        return;
+    }
+    k = obj_at(nx, ny, 0);
+    if (k != 0xFF && BLOCKS(obj_type[k])) {   /* a merchant or other solid prop */
+        bumps++;
+        k = kind_bump[obj_type[k]];
+        if (k != 0xFF) message_id(k);
+        return;
+    }
+    if (m < 16 && (k = decor_at(nx, ny)) && BLOCKS(k)) {   /* a tree, a column... */
+        if (kind_bump[k] != 0xFF) message_id(kind_bump[k]);
+        m = 0xFF;                            /* bump into it like a wall       */
+    }
+    if (m >= 16) {
+        bumps++;
+        SFX_BUMP();
+        if (m == M_DOOR) message("A HEAVY DOOR. PRESS 1|TO OPEN IT");
+        else if (m == M_LOCKED) message("THIS DOOR IS LOCKED");
+        if (kind == 0 && base_first) {       /* forward bump: nudge and back   */
+            push(px, py, pf, sq[0]);
+            push(px, py, pf, 0);
+        }
+        return;
+    }
+    if (base_first) {                        /* forward / strafe right         */
+        for (k = 0; k < n; k++) push(px, py, pf, sq[k]);
+    } else {                                 /* backward / strafe left         */
+        for (k = n; k > 0; k--) push(nx, ny, pf, sq[k - 1]);
+    }
+    push(nx, ny, pf, 0);
+    moves++;
+}
+
+/* queue a quarter turn starting from facing f (does not reset the queue) */
+static unsigned char push_turn(unsigned char right, unsigned char f)
+{
+    unsigned char k, n = SEQ_LEN[quick_mode];
+    const unsigned char *sq = SEQ[quick_mode][2];
+    if (right) {
+        for (k = 0; k < n; k++) push(px, py, f, sq[k]);
+        f = (f + 1) & 3;
+    } else {
+        f = (f - 1) & 3;
+        for (k = n; k > 0; k--) push(px, py, f, sq[k - 1]);
+    }
+    push(px, py, f, 0);
+    return f;
+}
+
+static void start_turn(unsigned char right)
+{
+    calm_monsters();
+    anim_len = 0; anim_pos = 0;
+    push_turn(right, pf);
+    turns++;
+}
+
+/* turn to face monster i (animated), then the battle starts */
+static void engage(unsigned char i)
+{
+    signed char dx = obj_x[i] - px, dy = obj_y[i] - py;
+    unsigned char nf = dy < 0 ? 0 : dx > 0 ? 1 : dy > 0 ? 2 : 3, f;
+    battle_pending = i;
+    anim_len = 0; anim_pos = 0;
+    f = pf;
+    if (((nf - f) & 3) == 3) f = push_turn(0, f);
+    while (f != nf) f = push_turn(1, f);
+}
+
+/* ---- monsters -------------------------------------------------------------- */
+static unsigned char monster_can_enter(unsigned char x, unsigned char y)
+{
+    unsigned char k;
+    if (cell(x, y) >= 16) return 0;
+    if (x == px && y == py) return 0;
+    if ((k = decor_at(x, y)) && BLOCKS(k)) return 0;
+    return obj_at(x, y, 0) == 0xFF;
+}
+
+/* back to the idle pose before the player acts */
+static void calm_monsters(void)
+{
+    unsigned char i;
+    for (i = 0; i < MAX_OBJ; i++) obj_frame[i] = 0;
+}
+
+/* one monster turn; returns 1 if anything visible changed.  A monster that
+   reaches you starts a battle (engage) instead. */
+static unsigned char monsters_turn(void)
+{
+    unsigned char i, changed = 0;
+    if (ai_off || dead || battle_pending != 0xFF) return 0;
+    for (i = OBJ_FIRST; i < OBJ_END; i++) {
+        signed char dx, dy;
+        unsigned char adx, ady, nx, ny;
+        if (!IS_MONSTER(obj_type[i])) continue;
+        if (obj_stun[i]) { obj_stun[i]--; continue; }
+        dx = px - obj_x[i]; dy = py - obj_y[i];
+        adx = dx < 0 ? -dx : dx; ady = dy < 0 ? -dy : dy;
+        if (adx + ady > WAKE_DIST) continue;
+        if ((kind_flags[obj_type[i]] & KF_BOSS) && adx + ady > 1) continue;   /* bosses wait */
+        if (adx + ady == 1) {                /* adjacent: it attacks           */
+            message(MON(obj_type[i])->attack);
+            engage(i);
+            return 0;
+        }
+        /* step toward the player: larger axis first, then the other */
+        nx = obj_x[i]; ny = obj_y[i];
+        if (adx >= ady) nx += dx > 0 ? 1 : -1; else ny += dy > 0 ? 1 : -1;
+        if (!monster_can_enter(nx, ny)) {
+            nx = obj_x[i]; ny = obj_y[i];
+            if (adx >= ady) { if (dy) ny += dy > 0 ? 1 : -1; }
+            else { if (dx) nx += dx > 0 ? 1 : -1; }
+            if ((nx == obj_x[i] && ny == obj_y[i]) || !monster_can_enter(nx, ny)) continue;
+        }
+        obj_x[i] = nx; obj_y[i] = ny;
+        changed = 1;
+    }
+    return changed;
+}
+
+/* ---- the use button -------------------------------------------------------- */
+static void use_ahead(void)
+{
+    unsigned char nx = px + DX[pf], ny = py + DY[pf], m = cell(nx, ny), k;
+    uses++;
+    calm_monsters();
+    k = monster_at(nx, ny);
+    if (k != 0xFF) {
+        engage(k);
+        return;
+    } else if ((k = obj_at(nx, ny, 0)) != 0xFF && (kind_flags[obj_type[k]] & KF_SHOP)) {
+        shop();
+        draw_explore_hud();
+        poll_presses();
+        return;
+    } else if ((k = wall_event(nx, ny)) != 0xFF) {   /* stairs, levers: content events */
+        run_event(k);
+        return;
+    } else if (m == M_DOOR) {
+        open_cell(nx, ny);
+        SFX_DOOR();
+        message("THE DOOR CREAKS OPEN");
+    } else if (m == M_LOCKED) {
+        if (nkeys) {
+            nkeys--;
+            open_cell(nx, ny);
+            SFX_DOOR();
+            message("THE KEY TURNS. THE DOOR|SWINGS OPEN");
+        } else {
+            SFX_BUMP();
+            message("LOCKED. YOU NEED A KEY");
+        }
+    } else if (m == M_SECRET) {
+        open_cell(nx, ny);
+        SFX_DOOR();
+        message("THE WALL SLIDES AWAY!|A SECRET PASSAGE");
+    } else {
+        message("NOTHING TO USE HERE");
+        return;
+    }
+    redraw();
+}
+
+/* ---- game setup ------------------------------------------------------------ */
+static void new_game(void)
+{
+    unsigned int j;
+    unsigned char i;
+    for (j = 0; j < LVLSTATE_LEN; j++) LVLSTATE[j] = 0;     /* nothing seen or opened */
+    for (i = 0; i < MAX_OBJ; i++) {           /* unused slots get type 0     */
+        const unsigned char *o = obj_init + (i << 2);
+        obj_type[i] = i < obj_start[NLEVELS] ? o[0] : 0;
+        obj_x[i] = o[1];
+        obj_y[i] = o[2];
+        obj_n[i] = o[3];
+        obj_frame[i] = 0;
+        obj_stun[i] = 0;
+    }
+    for (i = 0; i < 16; i++) ev_done[i] = 0;
+    level = START_L;
+    load_level_map(level);
+    px = START_X; py = START_Y; pf = START_F;
+    new_player();
+    dead = 0; won = 0; map_open = 0; battle_pending = 0xFF; in_battle = 0; ending_pending = 0;
+    mark_visited();
+    music_play(level_music[level]);
+    draw_explore_hud();
+    message(text_intro);
+    redraw();
+}
+
+void main(void)
+{
+    sram_on = 0;
+    CONTENT_ON();                    /* the content tables live in slot 2      */
+    SMS_displayOff();
+    flip_pending = 0;
+    frame_count = 0; last_flip = 0; last_action = 0;
+    frames_rendered = 0;
+    SMS_setFrameInterruptHandler(frame_isr);
+    SMS_loadBGPalette(pal_bg);
+    SMS_loadSpritePalette(pal_bg);
+    SMS_setBackdropColor(10);
+    SMS_VRAMmemset(0, 0, 384 * 32);
+    SMS_loadTiles(hud_tiles, T_BG, HUD_TILES * 32);
+    SMS_initSprites();
+    SMS_finalizeSprites();
+    SMS_copySpritestoSAT();
+    PSG_PORT = 0x9F; PSG_PORT = 0xBF; PSG_PORT = 0xDF; PSG_PORT = 0xFF;
+
+    back_buf = 0;
+    moves = turns = bumps = uses = hits_taken = kills = 0;
+    sfx_timer = tone_timer = 0;
+    last_frame_vblanks = 0;
+    quick_mode = 0; ai_off = 0; last_msg = 0xFF; battle_pending = 0xFF;
+    pad = prev_pad = 0;
+    pad_edges = 0; isr_prev = 0;
+    b1_armed = b1_used = 0;
+    rng = 0x5A;
+
+    SMS_useFirstHalfTilesforSprites(0);  /* sprite tiles 256+: the HUD tiles   */
+    draw_static_hud();
+    saves_made = loads_made = 0;
+    in_title = ending_seen = in_ending = 0;
+    SMS_displayOn();
+    start_menu();
+    game_ready = 1;
+
+    for (;;) {
+        unsigned int pressed, seen;
+        pad = SMS_getKeysStatus();
+        __asm__("di");
+        pressed = pad_edges | (pad & ~prev_pad);
+        pad_edges = 0;
+        __asm__("ei");
+        seen = pad | pressed;            /* held now, or tapped meanwhile      */
+        rng += (unsigned char)pad;   /* stir the RNG with player timing      */
+
+        if (dbg_level != 0xFF && anim_pos >= anim_len) {
+            change_level(dbg_level, px, py, pf);
+            dbg_level = 0xFF;
+            draw_inventory();
+            redraw();
+        }
+        if (anim_pos >= anim_len) minimap_update();   /* redraws only when you moved */
+        if (anim_pos >= anim_len && ending_pending && !dead) {
+            ending();
+            prev_pad = pad = SMS_getKeysStatus();
+            continue;
+        }
+        if (anim_pos >= anim_len && battle_pending != 0xFF && !dead) {
+            unsigned char b = battle_pending;
+            battle_pending = 0xFF;
+            battle(b);                       /* blocking; draws its own screens */
+            if (!dead) { draw_explore_hud(); redraw(); }
+            last_action = frame_count;
+            prev_pad = pad = SMS_getKeysStatus();
+            continue;
+        }
+        if (anim_pos >= anim_len) {
+            if (dead) {
+                if (pressed & PORT_A_KEY_1) {
+                    if (load_game()) message("YOU AWAKEN WHERE YOU|LAST SAVED...");
+                    else new_game();
+                }
+            } else if (map_open) {
+                if (pressed & (PORT_A_KEY_2 | PORT_A_KEY_1)) {
+                    map_open = 0;
+                    redraw();
+                } else if (pressed & (PORT_A_KEY_LEFT | PORT_A_KEY_RIGHT)) {
+                    quick_mode ^= 1;
+                    message(quick_mode ? "STEP MODE: QUICK" : "STEP MODE: SMOOTH");
+                } else if (pressed & PORT_A_KEY_UP) {     /* the first consumable */
+                    if (hp == maxhp && items[0]) message("YOU ARE ALREADY HEALTHY");
+                    else if (use_item(0)) message(cons_use[0]);
+                }
+            } else if (pressed & PORT_A_KEY_2) {
+                pause_menu();                /* blocking; may open the map      */
+                poll_presses();
+                prev_pad = pad = SMS_getKeysStatus();
+                continue;
+            } else {
+                unsigned char r = (pf + 1) & 3;
+                if (pressed & PORT_A_KEY_1) { b1_armed = 1; b1_used = 0; }
+                if (pad & PORT_A_KEY_1) {
+                    if (seen & PORT_A_KEY_RIGHT) { b1_used = 1; start_move(DX[r], DY[r], 1, 1); }
+                    else if (seen & PORT_A_KEY_LEFT) { b1_used = 1; start_move(-DX[r], -DY[r], 0, 1); }
+                } else if (b1_armed) {       /* released without a direction  */
+                    b1_armed = 0;
+                    if (!b1_used) {
+                        use_ahead();     /* acting costs a turn               */
+                        if (battle_pending == 0xFF) {
+                            monsters_turn();
+                            if (battle_pending == 0xFF) redraw();
+                        }
+                    }
+                    last_action = frame_count;
+                } else if (seen & PORT_A_KEY_UP)
+                    start_move(DX[pf], DY[pf], 1, 0);
+                else if (seen & PORT_A_KEY_DOWN)
+                    start_move(-DX[pf], -DY[pf], 0, 0);
+                else if (seen & PORT_A_KEY_RIGHT)
+                    start_turn(1);
+                else if (seen & PORT_A_KEY_LEFT)
+                    start_turn(0);
+                else if ((unsigned int)(frame_count - last_action) > IDLE_TICK) {
+                    last_action = frame_count;     /* monsters act while you wait */
+                    calm_monsters();
+                    if (monsters_turn()) redraw();
+                }
+            }
+        }
+        prev_pad = pad;
+
+        if (anim_pos < anim_len) {
+            unsigned char k = anim_pos;
+            render_and_flip(seq_cx[k], seq_cy[k], seq_f[k], seq_pose[k]);
+            anim_pos++;
+            if (anim_pos == anim_len) {
+                unsigned char moved = seq_cx[k] != px || seq_cy[k] != py, turned = seq_f[k] != pf;
+                px = seq_cx[k]; py = seq_cy[k]; pf = seq_f[k];
+                if (moved) { SFX_STEP(); enter_cell(); }
+                if ((moved || turned) && battle_pending == 0xFF) {
+                    if (monsters_turn() && anim_pos >= anim_len) redraw();
+                    last_action = frame_count;
+                }
+            }
+        } else {
+            SMS_waitForVBlank();
+        }
+        sfx_update();
+    }
+}
