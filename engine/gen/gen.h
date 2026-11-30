@@ -142,38 +142,39 @@ typedef struct {
 #define ev_code ((const unsigned int *)(0x8000 + 0x0529))
 #define obj_start ((const unsigned char *)(0x8000 + 0x0629))
 #define obj_init ((const unsigned char *)(0x8000 + 0x0636))
-#define dec_start ((const unsigned char *)(0x8000 + 0x0736))
-#define dec_kind ((const unsigned char *)(0x8000 + 0x0743))
-#define dec_cell ((const unsigned char *)(0x8000 + 0x0842))
-#define level_name ((const char * const *)(0x8000 + 0x0941))
-#define level_music ((const unsigned char *)(0x8000 + 0x0959))
-#define level_theme ((const unsigned char *)(0x8000 + 0x0965))
-#define level_open ((const unsigned char *)(0x8000 + 0x0971))
-#define theme_kinds ((const unsigned char *)(0x8000 + 0x097D))
-#define theme_mapcol ((const unsigned char *)(0x8000 + 0x0F7D))
-#define theme_bank ((const unsigned char *)(0x8000 + 0x10FD))
-#define weapon_name ((const char * const *)(0x8000 + 0x1121))
-#define armor_name ((const char * const *)(0x8000 + 0x1131))
-#define weapon_atk ((const unsigned char *)(0x8000 + 0x1141))
-#define armor_def ((const unsigned char *)(0x8000 + 0x1149))
-#define weapon_cost ((const unsigned int *)(0x8000 + 0x1151))
-#define armor_cost ((const unsigned int *)(0x8000 + 0x1161))
-#define cons_name ((const char * const *)(0x8000 + 0x1171))
-#define cons_hud ((const char * const *)(0x8000 + 0x1177))
-#define cons_use ((const char * const *)(0x8000 + 0x117D))
-#define cons_hp ((const unsigned char *)(0x8000 + 0x1183))
-#define cons_mp ((const unsigned char *)(0x8000 + 0x1186))
-#define cons_sfx ((const unsigned char *)(0x8000 + 0x1189))
-#define cons_start ((const unsigned char *)(0x8000 + 0x118C))
-#define cons_cost ((const unsigned int *)(0x8000 + 0x118F))
-#define shop_wmax ((const unsigned char *)(0x8000 + 0x1195))
-#define shop_amax ((const unsigned char *)(0x8000 + 0x11A1))
-#define shop_goods ((const unsigned char *)(0x8000 + 0x11AD))
-#define shop_inn ((const unsigned char *)(0x8000 + 0x11B9))
-#define next_xp ((const unsigned int *)(0x8000 + 0x11C5))
-#define msg_tab ((const char * const *)(0x8000 + 0x11EF))
-#define sfx_tab ((const unsigned char *)(0x8000 + 0x13ED))
-#define scr_op_start ((const unsigned int *)(0x8000 + 0x146D))
+#define obj_talk ((const unsigned int *)(0x8000 + 0x0736))
+#define dec_start ((const unsigned char *)(0x8000 + 0x07B6))
+#define dec_kind ((const unsigned char *)(0x8000 + 0x07C3))
+#define dec_cell ((const unsigned char *)(0x8000 + 0x08C2))
+#define level_name ((const char * const *)(0x8000 + 0x09C1))
+#define level_music ((const unsigned char *)(0x8000 + 0x09D9))
+#define level_theme ((const unsigned char *)(0x8000 + 0x09E5))
+#define level_open ((const unsigned char *)(0x8000 + 0x09F1))
+#define theme_kinds ((const unsigned char *)(0x8000 + 0x09FD))
+#define theme_mapcol ((const unsigned char *)(0x8000 + 0x0FFD))
+#define theme_bank ((const unsigned char *)(0x8000 + 0x117D))
+#define weapon_name ((const char * const *)(0x8000 + 0x11A1))
+#define armor_name ((const char * const *)(0x8000 + 0x11B1))
+#define weapon_atk ((const unsigned char *)(0x8000 + 0x11C1))
+#define armor_def ((const unsigned char *)(0x8000 + 0x11C9))
+#define weapon_cost ((const unsigned int *)(0x8000 + 0x11D1))
+#define armor_cost ((const unsigned int *)(0x8000 + 0x11E1))
+#define cons_name ((const char * const *)(0x8000 + 0x11F1))
+#define cons_hud ((const char * const *)(0x8000 + 0x11F7))
+#define cons_use ((const char * const *)(0x8000 + 0x11FD))
+#define cons_hp ((const unsigned char *)(0x8000 + 0x1203))
+#define cons_mp ((const unsigned char *)(0x8000 + 0x1206))
+#define cons_sfx ((const unsigned char *)(0x8000 + 0x1209))
+#define cons_start ((const unsigned char *)(0x8000 + 0x120C))
+#define cons_cost ((const unsigned int *)(0x8000 + 0x120F))
+#define shop_wmax ((const unsigned char *)(0x8000 + 0x1215))
+#define shop_amax ((const unsigned char *)(0x8000 + 0x1221))
+#define shop_goods ((const unsigned char *)(0x8000 + 0x122D))
+#define shop_inn ((const unsigned char *)(0x8000 + 0x1239))
+#define next_xp ((const unsigned int *)(0x8000 + 0x1245))
+#define msg_tab ((const char * const *)(0x8000 + 0x126F))
+#define sfx_tab ((const unsigned char *)(0x8000 + 0x146D))
+#define scr_op_start ((const unsigned int *)(0x8000 + 0x14ED))
 #define MON(kind) (&mon_tab[(kind) - 1])
 #define OP_END 0
 #define OP_MSG 1
@@ -187,10 +188,22 @@ typedef struct {
 #define OP_OPEN 9
 #define OP_SOUND 10
 #define OP_WIN 11
+#define OP_SAY 12
+#define OP_ASK 13
+#define OP_JMP 14
+#define OP_IFFLAG 15
+#define OP_IFITEM 16
+#define OP_IFGOLD 17
+#define OP_SET 18
+#define OP_CLEAR 19
+#define OP_PAY 20
+#define OP_TAKEITEM 21
+#define OP_SHOP 22
 #define KF_MONSTER 1
 #define KF_BLOCKS 2
 #define KF_BOSS 4
 #define KF_SHOP 8
+#define KF_TALK 16
 #define M_DOOR 20
 #define M_LOCKED 21
 #define M_STAIRS 22

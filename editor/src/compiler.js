@@ -154,21 +154,22 @@
     // ---------------------------------------------------------------- sizes / kinds / sprites
     const SIZE_NAMES = LAY.sizes;
     const ids = a => a.map(x => x.id);
-    const MON = P.monsters, PROPS = P.props, DECOR = P.decor;
-    const allK = [...ids(MON), ...ids(PROPS), ...ids(DECOR)];
-    need(new Set(allK).size === allK.length, "monsters, props and decorations need different ids", { tab: "monsters" });
+    const MON = P.monsters, PROPS = P.props, DECOR = P.decor, NPCS = P.npcs || [];
+    const allK = [...ids(MON), ...ids(PROPS), ...ids(NPCS), ...ids(DECOR)];
+    need(new Set(allK).size === allK.length, "monsters, props, NPCs and scenery need different ids", { tab: "monsters" });
     const KINDS = allK, NMON = MON.length, OBJKIND = {};
     KINDS.forEach((k, i) => { OBJKIND[k] = i + 1; });
     const kindDef = {};
     MON.forEach(m => { kindDef[m.id] = { t: "mon", d: m }; });
     PROPS.forEach(m => { kindDef[m.id] = { t: "prop", d: m }; });
+    NPCS.forEach(m => { kindDef[m.id] = { t: "npc", d: m }; });
     DECOR.forEach(m => { kindDef[m.id] = { t: "decor", d: m }; });
     const SPRITES = [], KIND_FRAME = {}, KIND_CLS = {};
     const hurt = s => s.map(r => r.map(v => v === TRANSP ? TRANSP : CO.WHITE));
     const sprOk = (rows, where) => need(Array.isArray(rows) && rows.length === 32 && rows.every(r => r.length === 32), `${where}: sprite must be 32x32`, where);
     for (const k of KINDS) {
       const { t, d } = kindDef[k];
-      const where = { tab: t === "mon" ? "monsters" : t === "prop" ? "props" : "decor", id: k };
+      const where = { tab: t === "mon" ? "monsters" : t === "prop" ? "props" : t === "npc" ? "npcs" : "decor", id: k };
       need(SIZE_NAMES.includes(d.size), `${k}: unknown size ${d.size}`, where);
       KIND_CLS[k] = Math.max(0, SIZE_NAMES.indexOf(d.size));
       KIND_FRAME[k] = SPRITES.length;
@@ -305,10 +306,83 @@
       if (!MESSAGES.includes(text)) MESSAGES.push(text);
       return MESSAGES.indexOf(text);
     };
+    const FLAG_IDS = new Map(), FLAGS_SET = new Set(), FLAGS_TESTED = new Map();
+    const flagId = (name, ew, w) => {
+      if (!need(typeof name === "string" && /^[A-Z][A-Z0-9_]*$/.test(name), `${ew}: flag names are UPPERCASE words, not '${name}'`, w)) return 0;
+      if (!FLAG_IDS.has(name)) FLAG_IDS.set(name, FLAG_IDS.size);
+      need(FLAG_IDS.size <= LAY.max_flags, `at most ${LAY.max_flags} quest flags`, w);
+      return FLAG_IDS.get(name) & 31;
+    };
+    /* actions -> bytecode.  IF and ASK hold action lists; their jumps are
+       absolute offsets into ev_script, so `base` is where this code starts. */
+    function compileActs(acts, ctx, base, top) {
+      const { ew, w, m, isOpen } = ctx, code = [];
+      const here = () => base + code.length, addr = v => [v & 255, (v >> 8) & 255];
+      const branch = (head, yes, no) => {
+        code.push(...head, 0, 0);
+        const patch = code.length - 2;
+        code.push(...compileActs(yes || [], ctx, here(), false));
+        if (no && no.length) {
+          code.push(OPS.JMP, 0, 0);
+          const patch2 = code.length - 2;
+          code.splice(patch, 2, ...addr(here()));
+          code.push(...compileActs(no, ctx, here(), false));
+          code.splice(patch2, 2, ...addr(here()));
+        } else code.splice(patch, 2, ...addr(here()));
+      };
+      if (!Array.isArray(acts)) { err(`${ew}: actions must be a list`, w); return top ? [0] : []; }
+      for (const a of acts) {
+        const op = a && a[0];
+        if (op === "IF") {
+          let cond = a[1], yes = a[2] || [], no = a[3] || [];
+          while (Array.isArray(cond) && cond[0] === "NOT") { cond = cond[1]; const t = yes; yes = no; no = t; }
+          let head;
+          if (!Array.isArray(cond)) { err(`${ew}: IF needs a condition`, w); continue; }
+          if (cond[0] === "FLAG") { const f = flagId(cond[1], ew, w); if (!FLAGS_TESTED.has(cond[1])) FLAGS_TESTED.set(cond[1], w); head = [OPS.IFFLAG, f]; }
+          else if (cond[0] === "ITEM" || cond[0] === "KEYS") {
+            if (cond[0] === "ITEM") need(CONS.includes(cond[1]), `${ew}: IF on unknown item '${cond[1]}'`, w);
+            const n = cond[cond.length - 1];
+            need(Number.isInteger(n) && n >= 0 && n <= 255, `${ew}: IF ${cond[0]}: count 0-255`, w);
+            head = [OPS.IFITEM, cond[0] === "KEYS" ? 0xFE : Math.max(0, CONS.indexOf(cond[1])), n & 255];
+          } else if (cond[0] === "GOLD") { need(cond[1] >= 0 && cond[1] < 65536, `${ew}: IF GOLD: 0-65535`, w); head = [OPS.IFGOLD, ...addr(cond[1] | 0)]; }
+          else { err(`${ew}: unknown condition '${cond[0]}' (FLAG, ITEM, KEYS, GOLD, NOT)`, w); continue; }
+          branch(head, yes, no);
+          continue;
+        }
+        if (op === "ASK") { branch([OPS.ASK, msgId(a[1], ew, w)], a[2] || [], a[3] || []); continue; }
+        if (!need(op in OPS && !["END", "JMP", "IFFLAG", "IFITEM", "IFGOLD"].includes(op), `${ew}: unknown action ${op}`, w)) continue;
+        code.push(OPS[op]);
+        if (op === "MSG" || op === "SAY") code.push(msgId(a[1], ew, w));
+        else if (op === "ITEM" || op === "TAKEITEM") { need(CONS.includes(a[1]), `${ew}: unknown item ${a[1]}`, w); need(a[2] >= 1 && a[2] <= 99, `${ew}: item count 1-99`, w); code.push(Math.max(0, CONS.indexOf(a[1])), a[2] & 255); }
+        else if (op === "KEYS") { need(a[1] >= 1 && a[1] <= 99, `${ew}: keys 1-99`, w); code.push(a[1] & 255); }
+        else if (op === "GOLD" || op === "PAY") { need(a[1] > 0 && a[1] < 65536, `${ew}: gold 1-65535`, w); code.push(a[1] & 255, (a[1] >> 8) & 255); }
+        else if (op === "SET" || op === "CLEAR") { code.push(flagId(a[1], ew, w)); FLAGS_SET.add(a[1]); }
+        else if (op === "TELE") {
+          need(isOpen(a[1], a[2]), `${ew}: teleport target ${a[1]},${a[2]} is a wall`, w);
+          code.push(a[1], a[2], a[3] & 3); ARRIVALS[ctx.li].push([a[1], a[2]]);
+        } else if (op === "STAIRS") {
+          const tl = LEVEL_IDS.indexOf(a[1]);
+          if (need(tl >= 0, `${ew}: stairs to unknown level ${a[1]}`, w)) {
+            const TL = LEVELS[tl], TT = THEME[TL.theme];
+            if (TT && TL.map[a[3]] && TL.map[a[3]][a[2]] !== undefined) {
+              const ch = TL.map[a[3]][a[2]];
+              need(!(TT.walls.has(ch) && !"DLX".includes(ch)), `${ew}: stairs arrive in a wall (${a[1]} ${a[2]},${a[3]})`, w);
+            } else err(`${ew}: stairs arrive off the map`, w);
+          }
+          code.push(Math.max(0, tl), a[2] & 255, a[3] & 255, a[4] & 3);
+        } else if (op === "TAKE") need(ctx.objs.some(o => o[1] === ctx.x && o[2] === ctx.y), `${ew}: TAKE but no object here`, w);
+        else if (op === "OPEN") {
+          need(!isOpen(a[1], a[2]) && m[a[2]] && m[a[2]][a[1]] !== "S", `${ew}: OPEN target ${a[1]},${a[2]} must be a wall`, w);
+          code.push(a[1], a[2]); ctx.opened.add(a[1] + "," + a[2]);
+        } else if (op === "SOUND") { need(a[1] in SOUNDS, `${ew}: unknown sound ${a[1]}`, w); code.push(SOUNDS[a[1]] || 0); }
+      }
+      if (top) code.push(OPS.END);
+      return code;
+    }
     const START_L = LEVEL_IDS.indexOf(P.start[0]);
     need(START_L >= 0, "start: pick a level", { tab: "game" });
     const START = [Math.max(0, START_L), P.start[1], P.start[2], P.start[3] & 3];
-    const EV_ROWS = [], EV_SCRIPT = [], EV_START = [0], LEVEL_BYTES = [], ARRIVALS = LEVELS.map(() => []);
+    const EV_ROWS = [], EV_SCRIPT = [], EV_START = [0], LEVEL_BYTES = [], ARRIVALS = LEVELS.map(() => []), OBJ_TALK = [];
     const DECOR_ROWS = [];
     if (START_L >= 0) ARRIVALS[START_L].push([P.start[1], P.start[2]]);
     LEVELS.forEach(L => {
@@ -320,11 +394,11 @@
     LEVELS.forEach((L, li) => {
       const where = `level ${L.id}`, W = at => ({ tab: "levels", level: L.id, at });
       const TH = THEME[L.theme];
-      if (!TH) { if (!THEME_NAMES.includes(L.theme)) err(`${where}: unknown texture set ${L.theme}`, W()); LEVEL_BYTES.push(new Array(256).fill(16)); EV_START.push(EV_ROWS.length); DECOR_ROWS.push([]); return; }
+      if (!TH) { if (!THEME_NAMES.includes(L.theme)) err(`${where}: unknown texture set ${L.theme}`, W()); LEVEL_BYTES.push(new Array(256).fill(16)); EV_START.push(EV_ROWS.length); DECOR_ROWS.push([]); for (const _ of (L.objects || [])) OBJ_TALK.push(0xFFFF); return; }
       need(SONG_NAMES.includes(L.music), `${where}: unknown song ${L.music}`, W());
       need(L.name.length >= 1 && L.name.length <= 12 && fontOnly(L.name), `${where}: name 1-12 font characters`, W());
       const m = L.map;
-      if (!need(m.length === 16 && m.every(r => r.length === 16), `${where}: map must be 16x16`, W())) { LEVEL_BYTES.push(new Array(256).fill(16)); EV_START.push(EV_ROWS.length); DECOR_ROWS.push([]); return; }
+      if (!need(m.length === 16 && m.every(r => r.length === 16), `${where}: map must be 16x16`, W())) { LEVEL_BYTES.push(new Array(256).fill(16)); EV_START.push(EV_ROWS.length); DECOR_ROWS.push([]); for (const _ of (L.objects || [])) OBJ_TALK.push(0xFFFF); return; }
       let mapOk = true;
       for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
         if (!(m[y][x] in TH.legend)) { mapOk = false; err(`${where}: map char '${m[y][x]}' at ${x},${y} is not in texture set ${L.theme}`, W([x, y])); }
@@ -340,6 +414,7 @@
         need(k in OBJKIND, `${where}: unknown object kind ${k}`, W([x, y]));
         need(isOpen(x, y), `${where}: object ${k} at ${x},${y} is inside a wall`, W([x, y]));
         if (kindDef[k] && kindDef[k].t === "mon") need(n >= 1 && n <= 3, `${where}: ${k} at ${x},${y}: group size 1-3`, W([x, y]));
+        else if (!Number.isInteger(n) || n < 0 || n > 255) err(`${where}: ${k} at ${x},${y}: count 0-255`, W([x, y]));
         else if (kindDef[k] && kindDef[k].t === "decor") err(`${where}: ${k} is a decoration: place it as decor`, W([x, y]));
         need(objs.filter(o => o[1] === x && o[2] === y).length === 1, `${where}: two objects at ${x},${y}`, W([x, y]));
       }
@@ -356,46 +431,29 @@
           need(!L.events.some(e => e.at[0] === x && e.at[1] === y), `${where}: event at ${x},${y} under a solid ${k}`, W([x, y]));
         }
       }
+      for (const [k, ox, oy] of objs) {        // merchants and people stand in the way too
+        const kd = kindDef[k];
+        if (kd && (kd.t === "npc" || (kd.t === "prop" && kd.d.blocks))) solid.add(ox + "," + oy);
+      }
       const opened = new Set();
       for (const e of L.events) {
         const [x, y] = e.at, ew = `${where} event at ${x},${y}`, w = W([x, y]);
         need(x > 0 && x < 15 && y >= 0 && y < 16, `${ew}: off the map`, w);
         need(L.events.filter(e2 => e2.at[0] === x && e2.at[1] === y).length === 1, `${ew}: two events on one cell`, w);
         need(e.do.length >= 1, `${ew}: no actions`, w);
-        const code = [];
-        for (const a of e.do) {
-          const op = a[0];
-          if (!need(op in OPS && op !== "END", `${ew}: unknown action ${op}`, w)) continue;
-          code.push(OPS[op]);
-          if (op === "MSG") code.push(msgId(a[1], ew, w));
-          else if (op === "ITEM") { need(CONS.includes(a[1]), `${ew}: unknown item ${a[1]}`, w); need(a[2] >= 1 && a[2] <= 99, `${ew}: item count 1-99`, w); code.push(Math.max(0, CONS.indexOf(a[1])), a[2] & 255); }
-          else if (op === "KEYS") { need(a[1] >= 1 && a[1] <= 99, `${ew}: keys 1-99`, w); code.push(a[1] & 255); }
-          else if (op === "GOLD") { need(a[1] > 0 && a[1] < 65536, `${ew}: gold 1-65535`, w); code.push(a[1] & 255, (a[1] >> 8) & 255); }
-          else if (op === "TELE") {
-            need(isOpen(a[1], a[2]), `${ew}: teleport target ${a[1]},${a[2]} is a wall`, w);
-            code.push(a[1], a[2], a[3] & 3); ARRIVALS[li].push([a[1], a[2]]);
-          } else if (op === "STAIRS") {
-            const tl = LEVEL_IDS.indexOf(a[1]);
-            if (tl >= 0) {
-              const TL = LEVELS[tl], TT = THEME[TL.theme];
-              if (TT && TL.map[a[3]] && TL.map[a[3]][a[2]] !== undefined) {
-                const ch = TL.map[a[3]][a[2]];
-                need(!(TT.walls.has(ch) && !"DLX".includes(ch)), `${ew}: stairs arrive in a wall (${a[1]} ${a[2]},${a[3]})`, w);
-              } else err(`${ew}: stairs arrive off the map`, w);
-            }
-            code.push(Math.max(0, tl), a[2] & 255, a[3] & 255, a[4] & 3);
-          } else if (op === "TAKE") need(objs.some(o => o[1] === x && o[2] === y), `${ew}: TAKE but no object here`, w);
-          else if (op === "OPEN") {
-            need(!isOpen(a[1], a[2]) && m[a[2]] && m[a[2]][a[1]] !== "S", `${ew}: OPEN target ${a[1]},${a[2]} must be a wall`, w);
-            code.push(a[1], a[2]); opened.add(a[1] + "," + a[2]);
-          } else if (op === "SOUND") { need(a[1] in SOUNDS, `${ew}: unknown sound ${a[1]}`, w); code.push(SOUNDS[a[1]] || 0); }
-        }
-        code.push(0);
+        const code = compileActs(e.do, { ew, w, li, m, isOpen, objs, opened, x, y }, EV_SCRIPT.length, true);
         if (m[y] && m[y][x] === "S") need(e.do.some(a => a[0] === "STAIRS"), `${ew}: an event on stairs must use STAIRS`, w);
         EV_ROWS.push([x, y, e.once ? 1 : 0, EV_SCRIPT.length]);
         EV_SCRIPT.push(...code);
       }
       EV_START.push(EV_ROWS.length);
+      for (const [k, ox, oy] of objs) {          // what each person says, compiled for where they stand
+        const kd = kindDef[k];
+        if (kd && kd.t === "npc") {
+          OBJ_TALK.push(EV_SCRIPT.length);
+          EV_SCRIPT.push(...compileActs(kd.d.talk, { ew: `${where} ${k} at ${ox},${oy}`, w: { tab: "npcs", id: k, level: L.id, at: [ox, oy] }, li, m, isOpen, objs, opened, x: ox, y: oy }, EV_SCRIPT.length, true));
+        } else OBJ_TALK.push(0xFFFF);
+      }
       for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++)
         if (m[y][x] === "S") need(L.events.some(e => e.at[0] === x && e.at[1] === y), `${where}: stairs at ${x},${y} lead nowhere`, W([x, y]));
       const passable = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && (isOpen(x, y) || "DLX".includes(m[y][x]) || opened.has(x + "," + y)) && !solid.has(x + "," + y);
@@ -412,7 +470,7 @@
         }
         const lost = [];
         for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (passable(x, y) && !seen.has(x + "," + y)) lost.push([x, y]);
-        if (lost.length) err(`${where}: unreachable cells ${lost.slice(0, 8).map(c => c.join(",")).join(" ")}${lost.length > 8 ? " ..." : ""}` + (solid.size ? " (solid decorations count as walls)" : ""), W(lost[0]));
+        if (lost.length) err(`${where}: unreachable cells ${lost.slice(0, 8).map(c => c.join(",")).join(" ")}${lost.length > 8 ? " ..." : ""}` + (solid.size ? " (solid scenery, NPCs and blocking props count as walls)" : ""), W(lost[0]));
       }
       DECOR_ROWS.push(decor.filter(d => d[0] in OBJKIND).map(([k, x, y]) => [OBJKIND[k], y * 16 + x]));
       if (L.shop) {
@@ -423,6 +481,11 @@
       }
       if (objs.some(([k]) => kindDef[k] && kindDef[k].t === "prop" && kindDef[k].d.shop)) need(!!L.shop, `${where}: a merchant but no shop`, W());
     });
+    for (const [f, w] of FLAGS_TESTED) if (!FLAGS_SET.has(f)) err(`quest flag ${f} is tested but nothing ever SETs it`, w);
+    for (const n of NPCS) {
+      need(typeof n.name === "string" && n.name.length >= 1 && n.name.length <= 14 && fontOnly(n.name), `NPC ${n.id}: name 1-14 font characters`, { tab: "npcs", id: n.id });
+      need(Array.isArray(n.talk) && n.talk.length > 0, `NPC ${n.id}: needs a talk script`, { tab: "npcs", id: n.id });
+    }
     const NEV = EV_ROWS.length;
     need(NEV <= LIM.events, `at most ${LIM.events} events in the whole game (${NEV})`, { tab: "levels" });
     const NOBJ = LEVELS.reduce((s, L) => s + (L.objects || []).length, 0);
@@ -541,6 +604,7 @@
     for (const k of KINDS) {
       const { t, d } = kindDef[k];
       if (t === "mon") { fl.push(KF.monster | KF.blocks | (d.boss ? KF.boss : 0)); bu.push(0xFF); }
+      else if (t === "npc") { fl.push(KF.blocks | KF.talk); bu.push(0xFF); }
       else { fl.push((d.blocks ? KF.blocks : 0) | (d.shop ? KF.shop : 0)); bu.push(d.bump ? MESSAGES.indexOf(d.bump) : 0xFF); }
       cl.push(KIND_CLS[k]); fr.push(KIND_FRAME[k]);
     }
@@ -549,7 +613,7 @@
     put("ev_x", EV_ROWS.map(r => r[0])); put("ev_y", EV_ROWS.map(r => r[1])); put("ev_once", EV_ROWS.map(r => r[2])); put("ev_code", EV_ROWS.map(r => r[3]));
     const os_ = [0], oi = [];
     for (const L of LEVELS) { for (const [k, x, y, n] of (L.objects || [])) oi.push(OBJKIND[k] + x * 256 + y * 65536 + n * 16777216); os_.push(oi.length); }
-    put("obj_start", os_); put("obj_init", oi);
+    put("obj_start", os_); put("obj_init", oi); put("obj_talk", OBJ_TALK);
     const ds = [0]; for (const r of DECOR_ROWS) ds.push(ds[ds.length - 1] + r.length);
     put("dec_start", ds); put("dec_kind", DECOR_ROWS.flat().map(r => r[0])); put("dec_cell", DECOR_ROWS.flat().map(r => r[1]));
     put("level_name", LEVELS.map(L => S(L.name))); put("level_music", LEVELS.map(L => SONG_NAMES.indexOf(L.music)));
@@ -614,9 +678,9 @@
       errors, rom, banks, project: P, stats: {
         levels: LEVELS.length, themes: THEME_NAMES.length, monsters: NMON, kinds: KINDS.length, events: NEV, objects: NOBJ,
         messages: MESSAGES.length, sprites: SPRITES.length, nbanks: NBANKS, romKiB: size * 16, contentFree: ctFree,
-        contentUsed: varr.length, musicBytes: mus.used, decor: NDECOR
+        contentUsed: varr.length, musicBytes: mus.used, decor: NDECOR, flags: FLAG_IDS.size, npcs: NPCS.length
       },
-      info: { THEME, THEMEBANK, KIND_FRAME, KIND_CLS, OBJKIND, SPRBANK, LEVEL_BYTES, MESSAGES, SPRITES }
+      info: { THEME, THEMEBANK, KIND_FRAME, KIND_CLS, OBJKIND, SPRBANK, LEVEL_BYTES, MESSAGES, SPRITES, FLAGS: [...FLAG_IDS.keys()] }
     };
   }
 

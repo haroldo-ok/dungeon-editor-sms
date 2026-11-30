@@ -219,7 +219,7 @@ extern unsigned char state_begin, state_end;
 /* sram_on tells the VBlank handler not to borrow slot 2 for the music */
 #define SRAM_ON()  (sram_on = 1, *(volatile unsigned char *)0xFFFC = 0x08)
 #define SRAM_OFF() (*(volatile unsigned char *)0xFFFC = 0x00, sram_on = 0)
-static const char MAGIC[4] = { 'S', 'D', 'G', 3 };
+static const char MAGIC[4] = { 'S', 'D', 'G', 5 };   /* 5: data-driven engine + quest flags */
 
 /* the save = level state + the state block, treated as one byte stream */
 static unsigned int state_len(void) { return (unsigned int)(&state_end - &state_begin) + 1; }

@@ -20,6 +20,10 @@ const cases = {
   "bad note": P => { P.songs[1].melody = P.songs[1].melody.replace(/^\S+:/, "H4:"); },
   "too many objects": P => { for (let i = 0; i < 30; i++) P.levels[1].objects.push(["BAT", 1 + (i % 6), 1, 1]); },
   "level nobody reaches": P => { P.levels[1].events = P.levels[1].events.filter(e => e.do[0][0] !== "STAIRS"); P.levels[0].events = P.levels[0].events.filter(e => !(e.do[0][0] === "STAIRS")); },
+  "flag never set": P => { P.npcs[0].talk.unshift(["IF", ["FLAG", "DRAGON_SLAIN"], [["SAY", "HAIL, DRAGONSLAYER!"]]]); },
+  "NPC cuts a level in two": P => { P.levels[0].objects.push(["GUARD", 14, 10, 1]); },
+  "NPC line too long": P => { P.npcs[1].talk[0][2][0][1] = "MARA: THIS LINE OF DIALOGUE IS MUCH TOO LONG FOR THE LITTLE BOX"; },
+  "bad flag name": P => { P.npcs[3].talk.push(["SET", "lower case"]); },
   "merchant without shop": P => { P.levels[3].objects.push(["MERCHANT", 13, 13, 1]); },
 };
 let ok = 0;

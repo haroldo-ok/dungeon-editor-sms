@@ -6,11 +6,6 @@
   const CELL = 30;
   const OPEN_POOL = ".,:;=-_~'`^\"+*%&$!?<>/()[]{}0123456789abcdefghijklmnopqrstuvwxyz";
   const WALL_POOL = "#MWHKTPOCABEFGIJNQRUVYZ";
-  const ACT_DOC = {
-    MSG: "show a message", ITEM: "give items", KEYS: "give keys", GOLD: "give gold", HEAL: "restore HP and MP",
-    TELE: "teleport on this level", STAIRS: "go to another level", TAKE: "remove the object on this cell",
-    OPEN: "open a wall on this level", SOUND: "play a sound", WIN: "the quest is won: the ending follows"
-  };
   const FACE = ["N", "E", "S", "W"];
   const ui = App.lvl = { tool: "paint", brush: null, view: "floor", objKind: null, objN: 1, decorKind: null, pick: null, painting: false };
   const texCache = new Map();
@@ -109,6 +104,10 @@
     for (const [k, x, y, n] of L.objects || []) {
       const s = App.kindSprite(k); if (!s) continue;
       ctx.drawImage(texCanvas(s), x * CELL + 1, y * CELL + 1, CELL - 2, CELL - 2);
+      if ((P.npcs || []).some(n => n.id === k)) {
+        ctx.fillStyle = "#7fbf6a"; ctx.beginPath(); ctx.arc(x * CELL + CELL - 6, y * CELL + CELL - 6, 5.5, 0, 7); ctx.fill();
+        ctx.fillStyle = "#0b1a07"; ctx.font = "bold 8px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("…", x * CELL + CELL - 6, y * CELL + CELL - 7);
+      }
       if (P.monsters.some(m => m.id === k)) {
         ctx.fillStyle = P.monsters.find(m => m.id === k).boss ? "#e0675a" : "#c0603a";
         ctx.fillRect(x * CELL + CELL - 11, y * CELL + CELL - 11, 11, 11);
@@ -201,6 +200,9 @@
         return;
       }
       if (tool === "pickc") { ui.brush = L.map[y][x]; ui.tool = "paint"; select(x, y); return; }
+      if ((tool === "object" || tool === "decor") && cellInfo(theme(L), L.map[y][x]).kind !== "open") {
+        toast("Objects, people and scenery stand on open cells", "bad"); select(x, y); return;
+      }
       if (tool === "object") {
         const kind = ui.objKind || (P.monsters[0] && P.monsters[0].id);
         App.sel.cell = [x, y];
@@ -276,25 +278,23 @@
     const [x, y] = hv, I = cellInfo(theme(L), L.map[y][x]);
     const bits = [`${x},${y}`, I.kind === "open" ? `${I.open.floor} floor, ${I.open.ceil ? I.open.ceil + " ceiling" : "open sky"}` : I.kind];
     const o = objAt(L, x, y), d = decorAt(L, x, y), e = eventAt(L, x, y);
-    if (o) bits.push(o[0] + (App.P.monsters.some(m => m.id === o[0]) ? " ×" + o[3] : ""));
+    if (o) { const n = (App.P.npcs || []).find(n => n.id === o[0]); bits.push(n ? n.name : o[0] + (App.P.monsters.some(m => m.id === o[0]) ? " ×" + o[3] : "")); }
     if (d) bits.push(d[0]); if (e) bits.push("event: " + e.do.map(a => a[0]).join(", "));
     el.textContent = bits.join(" · ");
   }
   function select(x, y) { App.sel.cell = [x, y]; App.render(); }
 
-  function startPick(what) { ui.pick = Object.assign({ level: App.sel.level }, what); if (what.targetLevel !== undefined) App.sel.level = what.targetLevel; App.render(); }
+  /* pick a map cell for an action's x,y: what = { get(P) -> action list, ai, ix, targetLevel } */
+  function startPick(what) {
+    ui.pick = Object.assign({ level: App.sel.level, cell: App.sel.cell.slice() }, what);
+    if (what.targetLevel !== undefined) App.sel.level = what.targetLevel;
+    App.render();
+  }
   function finishPick(x, y) {
     const pk = ui.pick; ui.pick = null;
-    const L0 = App.P.levels[pk.level];
-    const prevLevel = pk.level;
-    App.commit(P => {
-      const e = eventAt(P.levels[prevLevel], pk.cell[0], pk.cell[1]); if (!e) return;
-      const a = e.do[pk.ai];
-      a[pk.ix] = x; a[pk.ix + 1] = y;
-    }, { render: false });
-    App.sel.level = prevLevel; App.sel.cell = pk.cell;
+    App.commit(P => { const a = pk.get(P)[pk.ai]; if (a) { a[pk.ix] = x; a[pk.ix + 1] = y; } }, { render: false });
+    App.sel.level = pk.level; App.sel.cell = pk.cell;
     App.render();
-    void L0;
   }
 
   // ------------------------------------------------------------------ inspector
@@ -326,7 +326,7 @@
       I.kind === "secret" ? h("div", { class: "hint", style: { marginTop: "6px" } }, "Press 1 facing it to open it; hint at it with a message nearby.") : null);
 
     const o = objAt(L, x, y), d = decorAt(L, x, y), ev = eventAt(L, x, y);
-    const kinds = [["", "— none —"], ...P.monsters.map(m => [m.id, "monster: " + m.name]), ...P.props.map(p => [p.id, "prop: " + p.id])];
+    const kinds = [["", "— none —"], ...P.monsters.map(m => [m.id, "monster: " + m.name]), ...(P.npcs || []).map(n => [n.id, "person: " + n.name]), ...P.props.map(p => [p.id, "prop: " + p.id])];
     const objCard = h("div", { class: "card" }, h("h3", {}, "Object & scenery"),
       I.kind !== "open" ? h("div", { class: "hint" }, "Objects and scenery stand on open cells.") :
         h("div", { class: "form" },
@@ -342,7 +342,10 @@
             const L2 = P.levels[li]; L2.decor = (L2.decor || []).filter(q => !(q[1] === x && q[2] === y));
             if (e.target.value) { L2.decor.push([e.target.value, x, y]); L2.objects = (L2.objects || []).filter(q => !(q[1] === x && q[2] === y)); }
           }) }, [["", "— none —"], ...P.decor.map(p => [p.id, p.id + (p.blocks ? " (solid)" : "")])].map(([v, t]) => h("option", { value: v, selected: (d ? d[0] : "") === v || null }, t)))),
-      o && P.props.find(p => p.id === o[0] && p.shop) && !L.shop ? h("div", { class: "hint", style: { color: "var(--bad)" } }, "A merchant needs a shop: set one up in Level properties.") : null);
+      o && P.props.find(p => p.id === o[0] && p.shop) && !L.shop ? h("div", { class: "hint", style: { color: "var(--bad)" } }, "A merchant needs a shop: set one up in Level properties.") : null,
+      o && (P.npcs || []).some(n => n.id === o[0]) ? h("div", { class: "row", style: { marginTop: "8px" } },
+        h("span", { class: "hint" }, "Walk into them or press 1 facing them to talk."),
+        h("button", { class: "small primary", onclick: () => { App.sel.npc = P.npcs.findIndex(n => n.id === o[0]); App.tab = "npcs"; App.render(); } }, "Edit what they say →")) : null);
 
     return h("div", {}, cellCard, objCard, eventCard(L, li, x, y, ev, I));
   }
@@ -379,49 +382,9 @@
     card.append(h("div", { class: "row", style: { marginBottom: "8px" } },
       h("label", { class: "row tight", style: { color: "var(--text)" } }, h("input", { type: "checkbox", checked: ev.once, onchange: e => upd(E => { E.once = e.target.checked; }) }), "runs only once"),
       h("span", { class: "grow" }), h("button", { class: "small danger", onclick: () => App.commit(P => { P.levels[li].events.splice(ei, 1); }) }, "Delete event")));
-    ev.do.forEach((a, ai) => card.append(actionRow(L, li, ei, a, ai, upd)));
-    card.append(h("div", { class: "row tight" }, h("span", { class: "hint" }, "Add:"),
-      h("select", { onchange: e => { const op = e.target.value; if (!op) return; upd(E => { E.do.push(defaultAction(op, x, y)); }); } },
-        h("option", { value: "" }, "action…"), Object.entries(ACT_DOC).map(([k, d]) => h("option", { value: k }, `${k} — ${d}`)))));
+    card.append(App.scriptEditor({ get: P => P.levels[li].events[ei].do, ctx: { cell: [x, y], pick: startPick } }));
     return card;
   }
-  function defaultAction(op, x, y) {
-    const P = App.P;
-    return { MSG: ["MSG", "HELLO"], ITEM: ["ITEM", P.consumables[0].id, 1], KEYS: ["KEYS", 1], GOLD: ["GOLD", 10], HEAL: ["HEAL"], TELE: ["TELE", x, y, 0],
-      STAIRS: ["STAIRS", P.levels[0].id, 1, 1, 2], TAKE: ["TAKE"], OPEN: ["OPEN", x, y], SOUND: ["SOUND", "PICKUP"], WIN: ["WIN"] }[op];
-  }
-  function actionRow(L, li, ei, a, ai, upd) {
-    const P = App.P, op = a[0];
-    const set = (i, v) => upd(E => { E.do[ai][i] = v; });
-    const numIn = (i, min, max, w) => h("input", { type: "number", value: a[i], min, max, style: { width: w || "56px" }, onchange: e => set(i, Math.max(min, Math.min(max, parseInt(e.target.value, 10) || min))) });
-    const faceSel = i => h("select", { onchange: e => set(i, Number(e.target.value)) }, FACE.map((f, k) => h("option", { value: k, selected: a[i] === k || null }, "facing " + f)));
-    const pickBtn = (ix, targetLevel) => h("button", { class: "small", title: "Click a cell on the map", onclick: () => startPick({ cell: App.sel.cell.slice(), ai, ix, ei, targetLevel }) }, "⌖ pick");
-    let ctl;
-    if (op === "MSG") {
-      const fit = h("div", { class: "fit" });
-      const inp = h("input", { type: "text", value: a[1], oninput: e => App.fitPreview(fit, App.up(e.target.value)), onchange: e => set(1, App.up(e.target.value)) });
-      App.fitPreview(fit, a[1]);
-      ctl = h("div", { style: { flex: 1 } }, inp, fit);
-    } else if (op === "ITEM") ctl = [h("select", { onchange: e => set(1, e.target.value) }, P.consumables.map(c => h("option", { value: c.id, selected: c.id === a[1] || null }, c.id))), "×", numIn(2, 1, 99)];
-    else if (op === "KEYS") ctl = ["×", numIn(1, 1, 99)];
-    else if (op === "GOLD") ctl = [numIn(1, 1, 65535, "80px"), "gold"];
-    else if (op === "TELE") ctl = ["to", numIn(1, 1, 14), ",", numIn(2, 1, 14), faceSel(3), pickBtn(1)];
-    else if (op === "OPEN") ctl = ["wall at", numIn(1, 0, 15), ",", numIn(2, 0, 15), pickBtn(1)];
-    else if (op === "STAIRS") {
-      const ti = P.levels.findIndex(l => l.id === a[1]);
-      ctl = [h("select", { onchange: e => set(1, e.target.value) }, P.levels.map(l => h("option", { value: l.id, selected: l.id === a[1] || null }, l.id))),
-        "at", numIn(2, 1, 14), ",", numIn(3, 1, 14), faceSel(4), ti >= 0 ? pickBtn(2, ti) : null];
-    } else if (op === "SOUND") ctl = [h("select", { onchange: e => set(1, e.target.value) }, P.sounds.map(s => h("option", { value: s.id, selected: s.id === a[1] || null }, s.id))),
-      h("button", { class: "small", onclick: () => { const s = P.sounds.find(s => s.id === a[1]); if (s) PSGPreview.playSfx(s); } }, "▶")];
-    else ctl = h("span", { class: "hint" }, ACT_DOC[op]);
-    return h("div", { class: "action" },
-      h("div", { class: "op", title: ACT_DOC[op] }, op === "MSG" ? "✉" : op === "STAIRS" ? "⇅" : op === "TELE" ? "✦" : op === "OPEN" ? "⚙" : op === "SOUND" ? "♪" : op === "WIN" ? "★" : op === "HEAL" ? "+" : op === "TAKE" ? "✋" : "$"),
-      h("div", { class: "ctl" }, h("b", { style: { fontSize: "11px", color: "var(--dim)", minWidth: "44px" } }, op), ctl),
-      h("div", { class: "row tight" },
-        h("button", { class: "small", disabled: ai === 0 || null, onclick: () => upd(E => { const t = E.do[ai - 1]; E.do[ai - 1] = E.do[ai]; E.do[ai] = t; }) }, "↑"),
-        h("button", { class: "small danger", onclick: () => upd(E => { E.do.splice(ai, 1); }) }, "✕")));
-  }
-
   // ------------------------------------------------------------------ preview
   function preview(L, li) {
     const cv = h("canvas", { class: "view3d" });
@@ -544,7 +507,7 @@
           h("select", { onchange: e => { nc = e.target.value; } }, [h("option", { value: "" }, "open sky"), ...flats.map(f => h("option", { value: f }, f))]),
           h("button", { class: "small", onclick: () => { let ch = null; App.commit(P => { ch = openChar(P, P.themes.find(t => t.id === L.theme), nf, nc || null); }, { render: false }); if (ch) { ui.brush = ch; ui.tool = "paint"; } App.render(); } }, "Use")));
     } else if (ui.tool === "object") {
-      const kinds = [...P.monsters.map(m => [m.id, m.sprite[0], m.name]), ...P.props.map(p => [p.id, p.sprite, p.id])];
+      const kinds = [...P.monsters.map(m => [m.id, m.sprite[0], m.name]), ...(P.npcs || []).map(n => [n.id, n.sprite, n.name]), ...P.props.map(p => [p.id, p.sprite, p.id])];
       if (!ui.objKind || !kinds.some(k => k[0] === ui.objKind)) ui.objKind = kinds[0] && kinds[0][0];
       pal = h("div", {}, h("div", { class: "brushes" }, kinds.map(([id, s, nm]) => { const k = h("canvas", { width: 32, height: 32 }); k.getContext("2d").drawImage(texCanvas(s), 0, 0); return h("div", { class: "brush" + (ui.objKind === id ? " on" : ""), title: nm, onclick: () => { ui.objKind = id; App.render(); } }, k, nm.slice(0, 9)); })),
         P.monsters.some(m => m.id === ui.objKind) ? h("div", { class: "row tight", style: { marginTop: "6px" } }, h("span", { class: "hint" }, "group size"), [1, 2, 3].map(n => h("button", { class: "small" + (ui.objN === n ? " primary" : ""), onclick: () => { ui.objN = n; App.render(); } }, n))) : null,
@@ -563,7 +526,7 @@
         h("div", { class: "mapwrap" }, pickBar, tb, cv,
           h("div", { id: "hoverinfo", class: "hint mono" }, " "),
           h("div", { class: "legend" }, h("span", {}, h("b", { style: { background: "#7fbf6a" } }), "start"), h("span", {}, h("b", { style: { background: "#6fa8dc" } }), "arrive by stairs"),
-            h("span", {}, h("b", { style: { background: "#ffd54a" } }), "event"), h("span", {}, h("b", { style: { background: "#7cc4ff" } }), "open sky"), h("span", {}, h("b", { style: { background: "#c0603a" } }), "monster group")),
+            h("span", {}, h("b", { style: { background: "#ffd54a" } }), "event"), h("span", {}, h("b", { style: { background: "#7cc4ff" } }), "open sky"), h("span", {}, h("b", { style: { background: "#c0603a" } }), "monster group"), h("span", {}, h("b", { style: { background: "#7fbf6a" } }), "person")),
           pal),
         h("div", {}, preview(L, li), inspector(L, li))));
   };

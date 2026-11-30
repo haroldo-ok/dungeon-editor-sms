@@ -39,7 +39,7 @@
   App.fixSel = () => {
     const S = App.sel, P = App.P, cl = (v, n) => Math.max(0, Math.min(v, n - 1));
     S.level = cl(S.level, P.levels.length); S.theme = cl(S.theme, P.themes.length); S.monster = cl(S.monster, P.monsters.length);
-    S.prop = cl(S.prop, P.props.length); S.decor = cl(S.decor, P.decor.length); S.song = cl(S.song, P.songs.length);
+    S.prop = cl(S.prop, P.props.length); S.npc = cl(S.npc || 0, (P.npcs || []).length); S.decor = cl(S.decor, P.decor.length); S.song = cl(S.song, P.songs.length);
   };
   App.load = function (P, label) {
     if (!P || P.format !== "sms-dungeon-project") { toast("That file is not an SMS Dungeon project", "bad"); return; }
@@ -91,6 +91,7 @@
       if (w.tab === "monsters") find(App.P.monsters, "monster");
       if (w.tab === "props") find(App.P.props, "prop");
       if (w.tab === "decor") find(App.P.decor, "decor");
+      if (w.tab === "npcs") find(App.P.npcs, "npc");
       if (w.tab === "music") find(App.P.songs, "song");
     }
     if (w.screen) App.sel.screen = w.screen;
@@ -145,7 +146,7 @@
   App.kindSprite = function (id) {
     const P = App.P, m = P.monsters.find(x => x.id === id);
     if (m) return m.sprite[0];
-    const p = P.props.find(x => x.id === id) || P.decor.find(x => x.id === id);
+    const p = P.props.find(x => x.id === id) || (P.npcs || []).find(x => x.id === id) || P.decor.find(x => x.id === id);
     return p ? p.sprite : null;
   };
   App.usage = function (what, id) {
@@ -274,13 +275,13 @@
   }
 
   // ------------------------------------------------------------------ layout
-  const TABS = [["game", "Game"], ["levels", "Levels"], ["themes", "Texture sets"], ["monsters", "Monsters"], ["props", "Props"],
+  const TABS = [["game", "Game"], ["levels", "Levels"], ["themes", "Texture sets"], ["monsters", "Monsters"], ["npcs", "People"], ["props", "Props"],
     ["decor", "Scenery"], ["items", "Items"], ["sounds", "Sounds"], ["music", "Music"], ["screens", "Screens"]];
   App.render = function () {
     const main = document.querySelector("main"), nav = document.querySelector("nav");
     const st = main.scrollTop;
     const P = App.P;
-    const counts = { levels: P.levels.length, themes: P.themes.length, monsters: P.monsters.length, props: P.props.length, decor: P.decor.length, sounds: P.sounds.length, music: P.songs.length };
+    const counts = { levels: P.levels.length, themes: P.themes.length, monsters: P.monsters.length, npcs: (P.npcs || []).length, props: P.props.length, decor: P.decor.length, sounds: P.sounds.length, music: P.songs.length };
     nav.textContent = "";
     for (const [k, t] of TABS) nav.append(h("button", { class: App.tab === k ? "on" : "", onclick: () => { App.tab = k; PSGPreview.stop(); App.render(); main.scrollTop = 0; } }, t, counts[k] !== undefined ? h("span", { class: "cnt" }, counts[k]) : null));
     main.textContent = "";
@@ -396,6 +397,10 @@
     let P = null;
     try { const s = localStorage.getItem(STORE); if (s) P = JSON.parse(s); } catch (e) { }
     App.P = P && P.format === "sms-dungeon-project" ? P : deep(ENGINE.project);
+    if (!App.P.npcs) {                       // a project saved before NPCs existed
+      App.P.npcs = [];
+      setTimeout(() => toast("NPCs are new: see the People tab. New ▸ Sample game loads the sample with its four NPCs."), 800);
+    }
     App.fixSel();
     App.render();
     status();

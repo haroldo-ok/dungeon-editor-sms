@@ -43,20 +43,20 @@ Area                                    Addr        Size        Decimal Bytes (A
      0000002B  l__HEADER3                      
      00000104  l__HEADER4                      
      00000200  s__CODE                         
-     000003E8  l__DATA                         
-     00003022  l__CODE                         
-     0000314A  l__GAME                         
-     00003222  s__HOME                         
-     00003222  s__INITIALIZER                  
-     0000322B  s__GSINIT                       
-     0000323A  s__GSFINAL                      
+     000003ED  l__DATA                         
+     00002F0D  l__GAME                         
+     0000349D  l__CODE                         
+     0000369D  s__HOME                         
+     0000369D  s__INITIALIZER                  
+     000036A6  s__GSINIT                       
+     000036B5  s__GSFINAL                      
      00004000  s__GAME                         
      00008000  _SMS_SRAM                          SMSlib_VRAMmemset
      0000C000  s__DATA                         
-     0000C3E8  s__INITIALIZED                  
-     0000C3F1  s__BSEG                         
-     0000C3F1  s__BSS                          
-     0000C3F1  s__HEAP                         
+     0000C3ED  s__INITIALIZED                  
+     0000C3F6  s__BSEG                         
+     0000C3F6  s__BSS                          
+     0000C3F6  s__HEAP                         
 ASxxxx Linker V03.00 + NoICE + sdld,  page 2.
 Hexadecimal  [32-Bits]
 
@@ -75,7 +75,7 @@ Hexadecimal  [32-Bits]
 
 Area                                    Addr        Size        Decimal Bytes (Attributes)
 --------------------------------        ----        ----        ------- ----- ------------
-_CODE                               00000200    00003022 =       12322. bytes (REL,CON)
+_CODE                               00000200    0000349D =       13469. bytes (REL,CON)
 
       Value  Global                              Global Defined In Module
       -----  --------------------------------   ------------------------
@@ -98,80 +98,82 @@ _CODE                               00000200    00003022 =       12322. bytes (R
      00001244  _scr_fld                           gen_nt
      00001361  _scr_mm                            gen_nt
      00001366  _mm_tile                           gen_nt
-     00001441  _poll_presses                      battle
-     0000145E  _say                               battle
-     00001607  _ui_menu                           battle
-     0000210C  _new_player                        battle
-     00002168  _battle                            battle
-     00002376  _eff_atk                           menus
-     00002392  _eff_def                           menus
-     00002481  _use_item                          menus
-     00002557  _use_item_menu                     menus
-     000029CA  _shop                              menus
-     00002BF8  _pause_menu                        menus
-     00002CFF  _save_valid                        menus
-     00002DE4  _save_game                         menus
-     00002E8B  _load_game                         menus
-     00002EE4  __divuchar                         
-     00002EE6  __divu8                            
-     00002EE9  __divu16                           
-     00002EE9  __divuint                          
-     00002F18  _SMS_init                          SMSlib
-     00002F4A  _VDPReg_init                       SMSlib
-     00002F55  _SMS_VDPturnOnFeature              SMSlib
-     00002F6A  _SMS_VDPturnOffFeature             SMSlib
-     00002F82  _SMS_setBGScrollX                  SMSlib
-     00002F8C  _SMS_setBGScrollY                  SMSlib
-     00002F96  _SMS_setBackdropColor              SMSlib
-     00002FA0  _SMS_useFirstHalfTilesforSprites   SMSlib
-     00002FB6  _SMS_setSpriteMode                 SMSlib
-     00003003  _SMS_setBGPaletteColor             SMSlib
-     00003010  _SMS_setSpritePaletteColor         SMSlib
-     0000301D  _SMS_loadBGPalette                 SMSlib
-     00003031  _SMS_loadSpritePalette             SMSlib
+     00001415  _run_script                        script
+     000018BC  _poll_presses                      battle
+     000018D9  _say                               battle
+     00001A82  _ui_menu                           battle
+     00002587  _new_player                        battle
+     000025E3  _battle                            battle
+     000027F1  _eff_atk                           menus
+     0000280D  _eff_def                           menus
+     000028FC  _use_item                          menus
+     000029D2  _use_item_menu                     menus
+     00002E45  _shop                              menus
+     00003073  _pause_menu                        menus
+     0000317A  _save_valid                        menus
+     0000325F  _save_game                         menus
+     00003306  _load_game                         menus
+     0000335F  __divuchar                         
+     00003361  __divu8                            
+     00003364  __divu16                           
+     00003364  __divuint                          
+     00003393  _SMS_init                          SMSlib
+     000033C5  _VDPReg_init                       SMSlib
+     000033D0  _SMS_VDPturnOnFeature              SMSlib
+     000033E5  _SMS_VDPturnOffFeature             SMSlib
+     000033FD  _SMS_setBGScrollX                  SMSlib
+     00003407  _SMS_setBGScrollY                  SMSlib
+     00003411  _SMS_setBackdropColor              SMSlib
+     0000341B  _SMS_useFirstHalfTilesforSprites   SMSlib
+     00003431  _SMS_setSpriteMode                 SMSlib
+     0000347E  _SMS_setBGPaletteColor             SMSlib
+     0000348B  _SMS_setSpritePaletteColor         SMSlib
+     00003498  _SMS_loadBGPalette                 SMSlib
 ASxxxx Linker V03.00 + NoICE + sdld,  page 4.
 Hexadecimal  [32-Bits]
 
 Area                                    Addr        Size        Decimal Bytes (Attributes)
 --------------------------------        ----        ----        ------- ----- ------------
-_CODE                               00000200    00003022 =       12322. bytes (REL,CON)
+_CODE                               00000200    0000349D =       13469. bytes (REL,CON)
 
       Value  Global                              Global Defined In Module
       -----  --------------------------------   ------------------------
-     00003045  _SMS_setColor                      SMSlib
-     00003049  _SMS_waitForVBlank                 SMSlib
-     00003056  _SMS_getKeysStatus                 SMSlib
-     0000305B  _SMS_getKeysPressed                SMSlib
-     00003070  _SMS_getKeysHeld                   SMSlib
-     00003083  _SMS_getKeysReleased               SMSlib
-     0000309C  _SMS_queryPauseRequested           SMSlib
-     000030A0  _SMS_resetPauseRequest             SMSlib
-     000030A6  _SMS_setFrameInterruptHandler      SMSlib
-     000030AA  _SMS_setLineInterruptHandler       SMSlib
-     000030AE  _SMS_setLineCounter                SMSlib
-     000030B8  _SMS_getVCount                     SMSlib
-     000030C2  _SMS_isr                           SMSlib
-     00003101  _SMS_nmi_isr                       SMSlib
-     0000310A  _SMS_initSprites                   SMSlib_sprite
-     00003110  _SMS_addSprite_f                   SMSlib_sprite
-     0000313B  _SMS_copySpritestoSAT              SMSlib_sprite
-     0000316F  __moduchar                         
-     00003176  __moduint                          
-     0000317B  __mulint                           
-     0000317D  __mul16                            
-     00003192  ___sdcc_call_hl                    
-     00003193  _SMS_finalizeSprites               SMSlib_deprecated
-     00003194  _SMS_VRAMmemcpy                    SMSlib_VRAMmemcpy
-     000031AB  _SMS_VRAMmemset_f                  SMSlib_VRAMmemset
-     000031C7  _SMS_VRAMmemsetW                   SMSlib_VRAMmemset
-     000031DA  __modschar                         
-     000031E2  __modsint                          
-     000031E8  __divschar                         
-     000031EA  __div8                             
-     000031EE  __div_signexte                     
-     000031F2  __div16                            
-     000031F2  __divsint                          
-     00003218  __get_remainder                    
+     000034AC  _SMS_loadSpritePalette             SMSlib
+     000034C0  _SMS_setColor                      SMSlib
+     000034C4  _SMS_waitForVBlank                 SMSlib
+     000034D1  _SMS_getKeysStatus                 SMSlib
+     000034D6  _SMS_getKeysPressed                SMSlib
+     000034EB  _SMS_getKeysHeld                   SMSlib
+     000034FE  _SMS_getKeysReleased               SMSlib
+     00003517  _SMS_queryPauseRequested           SMSlib
+     0000351B  _SMS_resetPauseRequest             SMSlib
+     00003521  _SMS_setFrameInterruptHandler      SMSlib
+     00003525  _SMS_setLineInterruptHandler       SMSlib
+     00003529  _SMS_setLineCounter                SMSlib
+     00003533  _SMS_getVCount                     SMSlib
+     0000353D  _SMS_isr                           SMSlib
+     0000357C  _SMS_nmi_isr                       SMSlib
+     00003585  _SMS_initSprites                   SMSlib_sprite
+     0000358B  _SMS_addSprite_f                   SMSlib_sprite
+     000035B6  _SMS_copySpritestoSAT              SMSlib_sprite
+     000035EA  __moduchar                         
+     000035F1  __moduint                          
+     000035F6  __mulint                           
+     000035F8  __mul16                            
+     0000360D  ___sdcc_call_hl                    
+     0000360E  _SMS_finalizeSprites               SMSlib_deprecated
+     0000360F  _SMS_VRAMmemcpy                    SMSlib_VRAMmemcpy
+     00003626  _SMS_VRAMmemset_f                  SMSlib_VRAMmemset
+     00003642  _SMS_VRAMmemsetW                   SMSlib_VRAMmemset
+     00003655  __modschar                         
+     0000365D  __modsint                          
+     00003663  __divschar                         
+     00003665  __div8                             
+     00003669  __div_signexte                     
+     0000366D  __div16                            
+     0000366D  __divsint                          
+     00003693  __get_remainder                    
+
 ASxxxx Linker V03.00 + NoICE + sdld,  page 5.
 Hexadecimal  [32-Bits]
 
@@ -233,7 +235,7 @@ Hexadecimal  [32-Bits]
 
 Area                                    Addr        Size        Decimal Bytes (Attributes)
 --------------------------------        ----        ----        ------- ----- ------------
-_INITIALIZER                        00003222    00000009 =           9. bytes (REL,CON)
+_INITIALIZER                        0000369D    00000009 =           9. bytes (REL,CON)
 
       Value  Global                              Global Defined In Module
       -----  --------------------------------   ------------------------
@@ -242,18 +244,18 @@ Hexadecimal  [32-Bits]
 
 Area                                    Addr        Size        Decimal Bytes (Attributes)
 --------------------------------        ----        ----        ------- ----- ------------
-_GSINIT                             0000322B    0000000F =          15. bytes (REL,CON)
+_GSINIT                             000036A6    0000000F =          15. bytes (REL,CON)
 
       Value  Global                              Global Defined In Module
       -----  --------------------------------   ------------------------
-     0000322B  crt0_gsinit                        crt0
+     000036A6  crt0_gsinit                        crt0
 
 ASxxxx Linker V03.00 + NoICE + sdld,  page 12.
 Hexadecimal  [32-Bits]
 
 Area                                    Addr        Size        Decimal Bytes (Attributes)
 --------------------------------        ----        ----        ------- ----- ------------
-_GSFINAL                            0000323A    00000001 =           1. bytes (REL,CON)
+_GSFINAL                            000036B5    00000001 =           1. bytes (REL,CON)
 
       Value  Global                              Global Defined In Module
       -----  --------------------------------   ------------------------
@@ -262,7 +264,7 @@ Hexadecimal  [32-Bits]
 
 Area                                    Addr        Size        Decimal Bytes (Attributes)
 --------------------------------        ----        ----        ------- ----- ------------
-_DATA                               0000C000    000003E8 =        1000. bytes (REL,CON)
+_DATA                               0000C000    000003ED =        1005. bytes (REL,CON)
 
       Value  Global                              Global Defined In Module
       -----  --------------------------------   ------------------------
@@ -321,7 +323,7 @@ Hexadecimal  [32-Bits]
 
 Area                                    Addr        Size        Decimal Bytes (Attributes)
 --------------------------------        ----        ----        ------- ----- ------------
-_DATA                               0000C000    000003E8 =        1000. bytes (REL,CON)
+_DATA                               0000C000    000003ED =        1005. bytes (REL,CON)
 
       Value  Global                              Global Defined In Module
       -----  --------------------------------   ------------------------
@@ -329,126 +331,126 @@ _DATA                               0000C000    000003E8 =        1000. bytes (R
      0000C0C7  _mm_x                              hud
      0000C0C8  _mm_y                              hud
      0000C0C9  _mm_f                              hud
-     0000C0CA  _e_kind                            battle
-     0000C0CB  _e_n                               battle
-     0000C0CC  _e_hp                              battle
-     0000C0CF  _e_frame                           battle
-     0000C0D2  _bt_round                          battle
-     0000C0D3  _bt_result                         battle
-     0000C107  _saves_made                        menus
-     0000C108  _loads_made                        menus
-     0000C144  _dead                              game
-     0000C145  _ai_off                            game
-     0000C146  _map_open                          game
-     0000C147  _battle_pending                    game
-     0000C148  _in_battle                         game
-     0000C149  _ending_pending                    game
-     0000C14A  _anim_len                          game
-     0000C14B  _anim_pos                          game
-     0000C14C  _seq_cx                            game
-     0000C15C  _seq_cy                            game
-     0000C16C  _seq_f                             game
-     0000C17C  _seq_pose                          game
-     0000C18C  _back_buf                          game
-     0000C18D  _last_action                       game
-     0000C18F  _moves                             game
-     0000C191  _turns                             game
-     0000C193  _bumps                             game
-     0000C195  _uses                              game
-     0000C197  _hits_taken                        game
-     0000C199  _kills                             game
-     0000C19B  _pad                               game
-     0000C19D  _prev_pad                          game
-     0000C19F  _b1_armed                          game
-     0000C1A0  _b1_used                           game
-     0000C1A1  _game_ready                        game
-     0000C1A2  _last_msg                          game
-     0000C1A3  _rng                               game
-     0000C1A4  _sfx_timer                         game
-     0000C1A5  _sfx_atten                         game
-     0000C1A6  _sfx_decay                         game
-     0000C1A7  _sfx_cnt                           game
-     0000C1A8  _tone_timer                        game
-     0000C1A9  _tone_atten                        game
-     0000C1AA  _tone_decay                        game
-     0000C1AB  _tone_cnt                          game
-     0000C1AC  _tone_sweep                        game
-     0000C1AD  _tone_per                          game
-     0000C1AF  _in_title                          game
-     0000C1B0  _ending_seen                       game
+     0000C0CB  _e_kind                            battle
+     0000C0CC  _e_n                               battle
+     0000C0CD  _e_hp                              battle
+     0000C0D0  _e_frame                           battle
+     0000C0D3  _bt_round                          battle
+     0000C0D4  _bt_result                         battle
+     0000C108  _saves_made                        menus
+     0000C109  _loads_made                        menus
+     0000C145  _dead                              game
+     0000C146  _ai_off                            game
+     0000C147  _map_open                          game
+     0000C148  _battle_pending                    game
+     0000C149  _in_battle                         game
+     0000C14A  _ending_pending                    game
+     0000C14B  _anim_len                          game
+     0000C14C  _anim_pos                          game
+     0000C14D  _seq_cx                            game
+     0000C15D  _seq_cy                            game
+     0000C16D  _seq_f                             game
+     0000C17D  _seq_pose                          game
+     0000C18D  _back_buf                          game
+     0000C18E  _last_action                       game
+     0000C190  _moves                             game
+     0000C192  _turns                             game
+     0000C194  _bumps                             game
+     0000C196  _uses                              game
+     0000C198  _hits_taken                        game
+     0000C19A  _kills                             game
+     0000C19C  _pad                               game
+     0000C19E  _prev_pad                          game
+     0000C1A0  _b1_armed                          game
+     0000C1A1  _b1_used                           game
+     0000C1A2  _game_ready                        game
+     0000C1A3  _last_msg                          game
+     0000C1A4  _rng                               game
+     0000C1A5  _sfx_timer                         game
+     0000C1A6  _sfx_atten                         game
+     0000C1A7  _sfx_decay                         game
+     0000C1A8  _sfx_cnt                           game
+     0000C1A9  _tone_timer                        game
+     0000C1AA  _tone_atten                        game
+     0000C1AB  _tone_decay                        game
+     0000C1AC  _tone_cnt                          game
+     0000C1AD  _tone_sweep                        game
+     0000C1AE  _tone_per                          game
+     0000C1B0  _in_title                          game
+     0000C1B1  _ending_seen                       game
 ASxxxx Linker V03.00 + NoICE + sdld,  page 15.
 Hexadecimal  [32-Bits]
 
 Area                                    Addr        Size        Decimal Bytes (Attributes)
 --------------------------------        ----        ----        ------- ----- ------------
-_DATA                               0000C000    000003E8 =        1000. bytes (REL,CON)
+_DATA                               0000C000    000003ED =        1005. bytes (REL,CON)
 
       Value  Global                              Global Defined In Module
       -----  --------------------------------   ------------------------
-     0000C1B1  _in_ending                         game
-     0000C1B2  _state_begin                       state
-     0000C1B3  _level                             state
-     0000C1B4  _px                                state
-     0000C1B5  _py                                state
-     0000C1B6  _pf                                state
-     0000C1B7  _hp                                state
-     0000C1B8  _maxhp                             state
-     0000C1B9  _mp                                state
-     0000C1BA  _maxmp                             state
-     0000C1BB  _plv                               state
-     0000C1BC  _patk                              state
-     0000C1BD  _pdef                              state
-     0000C1BE  _items                             state
-     0000C1C1  _nkeys                             state
-     0000C1C2  _weapon                            state
-     0000C1C3  _armor                             state
-     0000C1C4  _xp                                state
-     0000C1C6  _gold                              state
-     0000C1C8  _won                               state
-     0000C1C9  _quick_mode                        state
-     0000C1CA  _obj_type                          state
-     0000C20A  _obj_x                             state
-     0000C24A  _obj_y                             state
-     0000C28A  _obj_n                             state
-     0000C2CA  _obj_stun                          state
-     0000C30A  _ev_done                           state
-     0000C31A  _state_end                         state
-     0000C31B  _VDPBlank                          SMSlib
-     0000C31C  _SMS_VDPFlags                      SMSlib
-     0000C31D  _PauseRequested                    SMSlib
-     0000C31E  _SMS_Port3EBIOSvalue               SMSlib
-     0000C31F  _SMS_theFrameInterruptHandler      SMSlib
-     0000C321  _KeysStatus                        SMSlib
-     0000C323  _PreviousKeysStatus                SMSlib
-     0000C325  _SMS_theLineInterruptHandler       SMSlib
-     0000C327  _SpriteTableY                      SMSlib_sprite
-     0000C367  _SpriteTableXN                     SMSlib_sprite
-     0000C3E7  _SpriteNextFree                    SMSlib_sprite
-
+     0000C1B2  _in_ending                         game
+     0000C1B3  _state_begin                       state
+     0000C1B4  _level                             state
+     0000C1B5  _px                                state
+     0000C1B6  _py                                state
+     0000C1B7  _pf                                state
+     0000C1B8  _hp                                state
+     0000C1B9  _maxhp                             state
+     0000C1BA  _mp                                state
+     0000C1BB  _maxmp                             state
+     0000C1BC  _plv                               state
+     0000C1BD  _patk                              state
+     0000C1BE  _pdef                              state
+     0000C1BF  _items                             state
+     0000C1C2  _nkeys                             state
+     0000C1C3  _weapon                            state
+     0000C1C4  _armor                             state
+     0000C1C5  _quest_flags                       state
+     0000C1C9  _xp                                state
+     0000C1CB  _gold                              state
+     0000C1CD  _won                               state
+     0000C1CE  _quick_mode                        state
+     0000C1CF  _obj_type                          state
+     0000C20F  _obj_x                             state
+     0000C24F  _obj_y                             state
+     0000C28F  _obj_n                             state
+     0000C2CF  _obj_stun                          state
+     0000C30F  _ev_done                           state
+     0000C31F  _state_end                         state
+     0000C320  _VDPBlank                          SMSlib
+     0000C321  _SMS_VDPFlags                      SMSlib
+     0000C322  _PauseRequested                    SMSlib
+     0000C323  _SMS_Port3EBIOSvalue               SMSlib
+     0000C324  _SMS_theFrameInterruptHandler      SMSlib
+     0000C326  _KeysStatus                        SMSlib
+     0000C328  _PreviousKeysStatus                SMSlib
+     0000C32A  _SMS_theLineInterruptHandler       SMSlib
+     0000C32C  _SpriteTableY                      SMSlib_sprite
+     0000C36C  _SpriteTableXN                     SMSlib_sprite
+     0000C3EC  _SpriteNextFree                    SMSlib_sprite
 ASxxxx Linker V03.00 + NoICE + sdld,  page 16.
 Hexadecimal  [32-Bits]
 
 Area                                    Addr        Size        Decimal Bytes (Attributes)
 --------------------------------        ----        ----        ------- ----- ------------
-_INITIALIZED                        0000C3E8    00000009 =           9. bytes (REL,CON)
+_INITIALIZED                        0000C3ED    00000009 =           9. bytes (REL,CON)
 
       Value  Global                              Global Defined In Module
       -----  --------------------------------   ------------------------
-     0000C3E8  _music_cur                         core
-     0000C3E9  _music_after                       core
-     0000C3EA  _bt_say_frames                     battle
-     0000C3EB  _dbg_level                         game
-     0000C3EC  _VDPReg                            SMSlib
-     0000C3EE  _spritesHeight                     SMSlib
-     0000C3EF  _spritesWidth                      SMSlib
-     0000C3F0  _spritesTileOffset                 SMSlib
+     0000C3ED  _music_cur                         core
+     0000C3EE  _music_after                       core
+     0000C3EF  _bt_say_frames                     battle
+     0000C3F0  _dbg_level                         game
+     0000C3F1  _VDPReg                            SMSlib
+     0000C3F3  _spritesHeight                     SMSlib
+     0000C3F4  _spritesWidth                      SMSlib
+     0000C3F5  _spritesTileOffset                 SMSlib
 
 ASxxxx Linker V03.00 + NoICE + sdld,  page 17.
 Hexadecimal  [32-Bits]
 
 Area                                    Addr        Size        Decimal Bytes (Attributes)
 --------------------------------        ----        ----        ------- ----- ------------
-_GAME                               00004000    0000314A =       12618. bytes (REL,CON)
+_GAME                               00004000    00002F0D =       12045. bytes (REL,CON)
 
       Value  Global                              Global Defined In Module
       -----  --------------------------------   ------------------------
@@ -475,16 +477,21 @@ _GAME                               00004000    0000314A =       12618. bytes (R
      00004924  _rnd                               game
      000049AD  _sfx_play                          game
      00004A68  _sfx_update                        game
+     00004B17  _open_cell                         game
+     00004C9E  _obj_at                            game
+     00004D2A  _mark_visited                      game
      00005044  _present                           game
      0000508A  _render_and_flip                   game
      000052CD  _open_automap                      game
      00005604  _push                              game
      0000564D  _redraw                            game
      0000566A  _after_load                        game
-     00006485  _main                              game
-     000069BA  _pal_bg                            gen
-     000069CA  _hud_tiles                         gen
-     000070EA  _glyph_tab                         gen
+     000056C8  _change_level                      game
+     00006248  _main                              game
+     0000677D  _pal_bg                            gen
+     0000678D  _hud_tiles                         gen
+     00006EAD  _glyph_tab                         gen
+
 ASxxxx Linker V03.00 + NoICE + sdld,  page 18.
 Hexadecimal  [32-Bits]
 
@@ -550,6 +557,7 @@ render.rel                                [ render ]
 render_asm.rel                            [ render_asm ]
 gen_nt.rel                                [ gen_nt ]
 hud.rel                                   [ hud ]
+script.rel                                [ script ]
 battle.rel                                [ battle ]
 menus.rel                                 [ menus ]
 game.rel                                  [ game ]

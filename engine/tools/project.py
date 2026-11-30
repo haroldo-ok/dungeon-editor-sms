@@ -29,6 +29,11 @@ def unpix(rows):
     return np.array([[TRANSP if c == "." else HEX.index(c) for c in r] for r in rows], dtype=int)
 
 
+def _lists(v):
+    """nested tuples (actions, conditions, branches) -> JSON lists"""
+    return [_lists(x) for x in v] if isinstance(v, (list, tuple)) else v
+
+
 def export(C, screens_text):
     P = dict(format="sms-dungeon-project", version=1)
     P["themes"] = []
@@ -51,6 +56,8 @@ def export(C, screens_text):
         P["monsters"].append(d)
     P["props"] = [dict(id=k, sprite=pix(p["sprite"]), size=p["size"], blocks=bool(p.get("blocks")),
                        shop=bool(p.get("shop")), bump=p.get("bump")) for k, p in C.PROPS.items()]
+    P["npcs"] = [dict(id=k, name=n["name"], sprite=pix(n["sprite"]), size=n["size"], talk=_lists(n["talk"]))
+                 for k, n in getattr(C, "NPCS", {}).items()]
     P["decor"] = [dict(id=k, sprite=pix(p["sprite"]), size=p["size"], blocks=bool(p.get("blocks")),
                        bump=p.get("bump")) for k, p in C.DECOR.items()]
     P["weapons"] = [dict(name=n, bonus=b, price=p) for n, b, p in C.WEAPONS]
@@ -62,7 +69,7 @@ def export(C, screens_text):
     for L in C.LEVELS:
         P["levels"].append(dict(
             id=L["id"], name=L["name"], theme=L["theme"], music=L["music"], map=list(L["map"]),
-            events=[dict(at=list(e["at"]), once=bool(e.get("once")), do=[list(a) for a in e["do"]]) for e in L["events"]],
+            events=[dict(at=list(e["at"]), once=bool(e.get("once")), do=_lists(e["do"])) for e in L["events"]],
             objects=[list(o) for o in L.get("objects", [])], decor=[list(d) for d in L.get("decor", [])],
             shop=dict(L["shop"]) if L.get("shop") else None))
     P["start"] = list(C.START)
@@ -96,6 +103,8 @@ def as_content(P):
         C.MONSTERS[m["id"]] = d
     C.PROPS = {p["id"]: dict(sprite=unpix(p["sprite"]), size=p["size"], blocks=p["blocks"], shop=p["shop"],
                              **({"bump": p["bump"]} if p.get("bump") else {})) for p in P["props"]}
+    C.NPCS = {n["id"]: dict(name=n["name"], sprite=unpix(n["sprite"]), size=n["size"], talk=n["talk"])
+              for n in P.get("npcs", [])}
     C.DECOR = {p["id"]: dict(sprite=unpix(p["sprite"]), size=p["size"], blocks=p["blocks"],
                              **({"bump": p["bump"]} if p.get("bump") else {})) for p in P["decor"]}
     C.WEAPONS = [(w["name"], w["bonus"], w["price"]) for w in P["weapons"]]

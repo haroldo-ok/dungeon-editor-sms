@@ -12,7 +12,7 @@
   }
   function listActs(arrName, idx, selKey, make, maxN) {
     const P = App.P, arr = P[arrName], it = arr[idx];
-    const allIds = () => [...P.monsters, ...P.props, ...P.decor].map(x => x.id);
+    const allIds = () => [...P.monsters, ...P.props, ...(P.npcs || []), ...P.decor].map(x => x.id);
     return [
       h("button", { class: "small", disabled: (maxN && arr.length >= maxN) || null, onclick: () => App.commit(P => { const n = make(P); n.id = App.uniqueId(n.id, allIds()); P[arrName].push(n); App.sel[selKey] = P[arrName].length - 1; }) }, "+ New"),
       h("button", { class: "small", disabled: !it || (maxN && arr.length >= maxN) || null, onclick: () => App.commit(P => { const c = App.deep(P[arrName][idx]); c.id = App.uniqueId(c.id, allIds()); P[arrName].splice(idx + 1, 0, c); App.sel[selKey] = idx + 1; }) }, "Duplicate"),
@@ -24,7 +24,7 @@
   function idField(arrName, idx) {
     const P = App.P, it = P[arrName][idx];
     return App.field("Id", h("input", { type: "text", value: it.id, onchange: e => {
-      const others = [...P.monsters, ...P.props, ...P.decor].filter(x => x !== it).map(x => x.id);
+      const others = [...P.monsters, ...P.props, ...(P.npcs || []), ...P.decor].filter(x => x !== it).map(x => x.id);
       const v = App.uniqueId(e.target.value, others);
       App.commit(P => { App.renameRefs(P, "kind", it.id, v); P[arrName][idx].id = v; });
     } }), "used in the editor only");
