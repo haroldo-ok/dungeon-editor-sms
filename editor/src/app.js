@@ -44,7 +44,7 @@
   App.load = function (P, label) {
     if (!P || P.format !== "sms-dungeon-project") { toast("That file is not an SMS Dungeon project", "bad"); return; }
     if (App.P) { App.undo.push(JSON.stringify(App.P)); App.redo = []; }
-    App.P = P; App.fixSel(); App.sel.level = Math.min(App.sel.level, P.levels.length - 1);
+    App.P = App.migrate(P); App.fixSel(); App.sel.level = Math.min(App.sel.level, P.levels.length - 1);
     App.changed();
     if (label) toast(label);
   };
@@ -96,6 +96,28 @@
     }
     if (w.screen) App.sel.screen = w.screen;
     App.render();
+  };
+
+  // ------------------------------------------------------------------ palettes
+  App.pals = () => (App.P.palettes && App.P.palettes.length) ? App.P.palettes : [{ id: "DEFAULT", colors: LAY.pal, shade: LAY.dark }];
+  App.palById = id => App.pals().find(p => p.id === id) || App.pals()[0];
+  /* which palette this tab previews with: a level's own, a texture set's first level's, the title's, or the chosen one */
+  App.tabPal = function () {
+    const P = App.P, S = App.sel;
+    if (App.tab === "levels" && P.levels[S.level]) return App.palById(P.levels[S.level].palette);
+    if (App.tab === "themes" && P.themes[S.theme]) { const L = P.levels.find(l => l.theme === P.themes[S.theme].id); if (L && !S.viewPalSet) return App.palById(L.palette); }
+    if (App.tab === "palettes") return App.pals()[Math.min(S.palette || 0, App.pals().length - 1)];
+    if (App.tab === "game") return (P.title && P.title.mode === "picture" && P.title.picture) ? { id: "(picture)", colors: P.title.picture.colors } : App.palById((P.title || {}).palette);
+    return App.palById(S.viewPal) ;
+  };
+  App.applyPal = function () {
+    const p = App.tabPal();
+    Pix.setPal(p.colors, p.shade);
+    const sel = document.getElementById("viewpal");
+    if (sel) {
+      sel.textContent = "";
+      App.pals().forEach(q => sel.append(h("option", { value: q.id, selected: q.id === p.id || null }, q.id)));
+    }
   };
 
   // ------------------------------------------------------------------ helpers for forms
@@ -228,6 +250,8 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     toast("Downloaded " + name);
   }
+  App.download = download;
+  App.downloadBlob = (blob, name, type) => blob.arrayBuffer().then(b => download(new Uint8Array(b), name, type));
   /* an in-page yes/no dialog (the artifact frame refuses confirm()) */
   App.ask = function (msg) {
     return new Promise(res => {
@@ -255,7 +279,7 @@
   App.blankProject = () => {
     const P = deep(ENGINE.project), th = P.themes[0];
     const map = Array.from({ length: 16 }, (_, y) => Array.from({ length: 16 }, (_, x) => (x === 0 || y === 0 || x === 15 || y === 15) ? th.walls[0].ch : th.open_as).join(""));
-    P.levels = [{ id: "LEVEL1", name: "LEVEL 1", theme: th.id, music: P.levels[0].music, map, events: [], objects: [], decor: [], shop: null }];
+    P.levels = [{ id: "LEVEL1", name: "LEVEL 1", theme: th.id, palette: P.palettes[0].id, music: P.levels[0].music, map, events: [], objects: [], decor: [], shop: null }];
     P.start = ["LEVEL1", 1, 1, 2];
     P.text.logo = ["MY", "DUNGEON"]; P.text.intro = "WELCOME, ADVENTURER"; P.text.ending = ["YOU WIN!", "THE DUNGEON IS CLEARED", "THANK YOU FOR PLAYING!"];
     return P;
@@ -276,16 +300,17 @@
 
   // ------------------------------------------------------------------ layout
   const TABS = [["game", "Game"], ["levels", "Levels"], ["themes", "Texture sets"], ["monsters", "Monsters"], ["npcs", "People"], ["props", "Props"],
-    ["decor", "Scenery"], ["items", "Items"], ["sounds", "Sounds"], ["music", "Music"], ["screens", "Screens"]];
+    ["decor", "Scenery"], ["items", "Items"], ["sounds", "Sounds"], ["music", "Music"], ["palettes", "Palettes"], ["font", "Font & HUD"], ["screens", "Screens"]];
   App.render = function () {
     const main = document.querySelector("main"), nav = document.querySelector("nav");
     const st = main.scrollTop;
     const P = App.P;
-    const counts = { levels: P.levels.length, themes: P.themes.length, monsters: P.monsters.length, npcs: (P.npcs || []).length, props: P.props.length, decor: P.decor.length, sounds: P.sounds.length, music: P.songs.length };
+    const counts = { levels: P.levels.length, themes: P.themes.length, monsters: P.monsters.length, npcs: (P.npcs || []).length, palettes: App.pals().length, props: P.props.length, decor: P.decor.length, sounds: P.sounds.length, music: P.songs.length };
     nav.textContent = "";
     for (const [k, t] of TABS) nav.append(h("button", { class: App.tab === k ? "on" : "", onclick: () => { App.tab = k; PSGPreview.stop(); App.render(); main.scrollTop = 0; } }, t, counts[k] !== undefined ? h("span", { class: "cnt" }, counts[k]) : null));
     main.textContent = "";
     App.onCompiled = null;
+    App.applyPal();
     const fn = App.tabs[App.tab];
     if (fn) main.append(fn());
     main.scrollTop = st;
@@ -306,6 +331,12 @@
         h("button", { id: "undo", onclick: App.doUndo, title: "Undo (Ctrl+Z)" }, "↶"),
         h("button", { id: "redo", onclick: App.doRedo, title: "Redo (Ctrl+Y)" }, "↷"),
         h("span", { class: "grow" }),
+        h("label", { class: "row tight hint", title: "The palette previews are drawn with. Levels use their own palette; the title its own." }, "Colours",
+          h("select", { id: "viewpal", onchange: e => { App.sel.viewPal = e.target.value; App.sel.viewPalSet = true;
+            if (App.tab === "levels") App.commit(P => { P.levels[App.sel.level].palette = e.target.value; });
+            else if (App.tab === "game") App.commit(P => { P.title.palette = e.target.value; });
+            else if (App.tab === "palettes") { App.sel.palette = App.pals().findIndex(p => p.id === e.target.value); App.render(); }
+            else App.render(); } })),
         h("button", { onclick: () => App.play() }, "▶ Play"),
         h("button", { class: "primary", onclick: App.exportRom, title: "Build and download the .sms ROM" }, "Export ROM (.sms)")),
       h("div", { id: "body" }, h("nav"), h("main")),
@@ -323,17 +354,18 @@
   App.tabs.game = function () {
     const P = App.P, PL = P.player;
     const pv = h("canvas", { class: "view3d", style: { maxWidth: "320px" } });
+    const TI = P.title;
     const drawLogo = () => {
       const g = App.good; if (!g) return;
       const li = Math.max(0, P.levels.findIndex(l => l.id === P.start[0]));
       if (!g.project.levels[li]) return;
       const img = Render3D.render(g, LAY, g.rom, 9, 9, 1, 0, li);
-      const runs = DCC.logoOverlay(LAY, (P.text.logo || []).map((t, i, a) => [t, a.length === 2 ? [3, 20][i] : 12]));
+      const runs = TI.mode === "image" && TI.image ? DCC.imageRuns(TI.image)
+        : DCC.logoOverlay(LAY, (P.text.logo || []).map((t, i, a) => [t, a.length === 2 ? [3, 20][i] : 12]), P.font.glyphs);
       for (let k = 0; k + 3 < runs.length; k += 4) for (let n = 0; n < runs[k + 2]; n++) img[runs[k + 1] * 64 + runs[k] + n] = runs[k + 3];
       App.screen3d(pv, img);
     };
-    App.onCompiled = drawLogo;
-    setTimeout(drawLogo);
+    if (TI.mode !== "picture") { App.onCompiled = drawLogo; setTimeout(drawLogo); }
     const lvlOpts = P.levels.map(l => [l.id, `${l.id} — ${l.name}`]);
     const facing = [[0, "north"], [1, "east"], [2, "south"], [3, "west"]];
     const fit = (v, set) => App.text(v, set, { fit: true, w: "100%" });
@@ -343,13 +375,7 @@
       h("h2", {}, "Game"),
       h("div", { class: "split", style: { gridTemplateColumns: "minmax(320px, 1fr) minmax(300px, 1fr)" } },
         h("div", {},
-          h("div", { class: "card" }, h("h3", {}, "Title screen"),
-            h("div", { class: "form" },
-              ...App.field("Logo line 1", App.text((P.text.logo || [])[0] || "", (P, v) => { P.text.logo[0] = v; }, { max: 10 })),
-              ...App.field("Logo line 2", App.text((P.text.logo || [])[1] || "", (P, v) => { if (v) P.text.logo[1] = v; else P.text.logo.splice(1); }, { max: 10, ph: "(optional)" }))),
-            h("div", { style: { marginTop: "10px" } }, pv),
-            h("div", { class: "hint" }, "The title turns slowly around cell 9,9 of the starting level", titleCellWall ? h("span", { class: "pill warn" }, " that cell is a wall right now") : ""),
-            h("div", { class: "hint" }, "The text under the view and the header line are on the Screens tab.")),
+          App.titleCard(pv, titleCellWall),
           h("div", { class: "card" }, h("h3", {}, "Story texts"),
             h("div", { class: "form" },
               ...App.field("Intro", fit(P.text.intro, (P, v) => { P.text.intro = v; })),
@@ -397,10 +423,8 @@
     let P = null;
     try { const s = localStorage.getItem(STORE); if (s) P = JSON.parse(s); } catch (e) { }
     App.P = P && P.format === "sms-dungeon-project" ? P : deep(ENGINE.project);
-    if (!App.P.npcs) {                       // a project saved before NPCs existed
-      App.P.npcs = [];
-      setTimeout(() => toast("NPCs are new: see the People tab. New ▸ Sample game loads the sample with its four NPCs."), 800);
-    }
+    if (!App.P.npcs) setTimeout(() => toast("NPCs are new: see the People tab. New ▸ Sample game loads the sample with its four NPCs."), 800);
+    App.migrate(App.P);
     App.fixSel();
     App.render();
     status();

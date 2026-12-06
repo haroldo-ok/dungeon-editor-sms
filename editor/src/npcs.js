@@ -61,24 +61,11 @@
     if (!sim.step && !sim.box) sim.log.push("(nothing is said)");
   }
   /* the 2-line message box in the game's font */
-  function drawBox(cv, text) {
-    const W = LAY.msg_w, ctx = cv.getContext("2d"), C = LAY.colors;
-    cv.width = W * 8 + 16; cv.height = 2 * 8 + 16;
-    ctx.fillStyle = Pix.css(LAY, C.NAVY); ctx.fillRect(0, 0, cv.width, cv.height);
-    ctx.fillStyle = Pix.css(LAY, C.BROWN); ctx.fillRect(2, 2, cv.width - 4, 2); ctx.fillRect(2, cv.height - 4, cv.width - 4, 2);
-    ctx.fillRect(2, 2, 2, cv.height - 4); ctx.fillRect(cv.width - 4, 2, 2, cv.height - 4);
-    App.wrap(text || "").slice(0, 2).forEach((ln, row) => Array.from(ln).forEach((ch, i) => {
-      const g = LAY.glyphs[ch]; if (!g) return;
-      for (let gy = 0; gy < 7; gy++) for (let gx = 0; gx < 5; gx++) if (g[gy][gx] === "1") {
-        ctx.fillStyle = "#000"; ctx.fillRect(8 + i * 8 + gx + 2, 8 + row * 8 + gy + 1, 1, 1);
-        ctx.fillStyle = Pix.css(LAY, C.CREAM); ctx.fillRect(8 + i * 8 + gx + 1, 8 + row * 8 + gy, 1, 1);
-      }
-    }));
-  }
+  function drawBox(cv, text) { App.drawTiles(cv, App.textBoxMap(text || "", LAY.msg_w + 2, 2), App.hudTilesNow()); }
   function simCard(npc) {
     if (sim.npc !== npc.id || !sim.st) { sim.npc = npc.id; sim.st = freshState(); sim.gen = null; sim.step = null; sim.box = ""; sim.log = []; }
     const P = App.P, st = sim.st;
-    const cv = h("canvas", { style: { width: "100%", maxWidth: "464px", imageRendering: "pixelated", borderRadius: "4px", display: "block" } });
+    const cv = h("canvas", { style: { width: "100%", maxWidth: "464px", height: "auto", imageRendering: "pixelated", borderRadius: "4px", display: "block" } });
     drawBox(cv, sim.box);
     const again = () => App.render();
     let btns;

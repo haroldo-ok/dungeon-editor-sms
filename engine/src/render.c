@@ -318,11 +318,12 @@ void render_upload(void)
     prof_stage = 0;
 }
 
-/* select a texture set: its banks + cell kinds (call with bank 1 mapped) */
-void render_set_theme(unsigned char t)
+/* select level l's texture set t: cell kinds, and the level's banks (its
+   walls are shaded for its palette) - call with the content bank mapped    */
+void render_set_theme(unsigned char t, unsigned char l)
 {
     unsigned char i;
-    const unsigned char *k = theme_kinds + ((unsigned int)t << 7), *b = theme_bank + t * 3;
+    const unsigned char *k = theme_kinds + ((unsigned int)t << 7), *b = level_bank + l * 3;
     for (i = 0; i < 128; i++) XK[i] = k[i];
     tex_fbank = b[0]; tex_wbank = b[1]; tex_wbank2 = b[2];
 }

@@ -10,7 +10,7 @@
   const ui = App.lvl = { tool: "paint", brush: null, view: "floor", objKind: null, objN: 1, decorKind: null, pick: null, painting: false };
   const texCache = new Map();
   function texCanvas(rows, opts) {
-    const k = (opts && opts.dark ? "d" : "") + (opts && opts.flash ? "f" : "") + rows.join("");
+    const k = Pix.palKey() + (opts && opts.dark ? "d" : "") + (opts && opts.flash ? "f" : "") + rows.join("");
     let c = texCache.get(k);
     if (!c) { c = Pix.thumb(LAY, rows, 1, Object.assign({ checker: false }, opts || {})); if (texCache.size > 600) texCache.clear(); texCache.set(k, c); }
     return c;
@@ -425,7 +425,7 @@
   function newLevel(P) {
     const T = P.themes[0], id = App.uniqueId("LEVEL" + (P.levels.length + 1), P.levels.map(l => l.id));
     const map = Array.from({ length: 16 }, (_, y) => Array.from({ length: 16 }, (_, x) => (x === 0 || y === 0 || x === 15 || y === 15) ? T.walls[0].ch : T.open_as).join(""));
-    return { id, name: id.replace(/(\d+)$/, " $1").slice(0, 12), theme: T.id, music: P.levels[0] ? P.levels[0].music : P.songs[0].id, map, events: [], objects: [], decor: [], shop: null };
+    return { id, name: id.replace(/(\d+)$/, " $1").slice(0, 12), theme: T.id, palette: App.pals()[0].id, music: P.levels[0] ? P.levels[0].music : P.songs[0].id, map, events: [], objects: [], decor: [], shop: null };
   }
   function props(L, li) {
     const P = App.P;
@@ -445,6 +445,7 @@
           const T1 = P.themes.find(t => t.id === L.theme);
           L2.map = L2.map.map(r => Array.from(r, c => ok.has(c) ? c : (cellInfo(T1, c).kind === "open" ? T2.open_as : T2.walls[0].ch)).join(""));
         })),
+        ...App.field("Palette", App.sel_(L.palette || App.pals()[0].id, App.pals().map(p => p.id), (P, v) => { P.levels[li].palette = v; })),
         ...App.field("Music", h("div", { class: "row tight" }, App.sel_(L.music, P.songs.map(s => s.id), (P, v) => { P.levels[li].music = v; }),
           h("button", { class: "small", onclick: () => { const s = P.songs.find(s => s.id === L.music); if (s) PSGPreview.playSong(s, LAY); } }, "▶"), h("button", { class: "small", onclick: () => PSGPreview.stop() }, "■"))),
         h("label", {}, "Merchant"),

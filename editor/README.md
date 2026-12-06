@@ -8,7 +8,7 @@ Open `index.html` in any modern browser (Chrome, Edge, Firefox or Safari). Your 
 
 | Tab | |
 |---|---|
-| **Game** | title logo (two lines), intro and ending texts, start position, the hero's stats and level-up gains, the XP curve, HEAL and FIRE spells |
+| **Game** | the title screen: a text logo, an image logo (64×48, see-through pixels) over the turning view, or a full-screen picture. **Import picture** converts any image: it picks the best 16 SMS colours (or uses one of your palettes), can dither, and merges similar 8×8 tiles to fit the 384-tile limit. Also intro and ending texts, start position, the hero's stats and level-up gains, the XP curve, HEAL and FIRE spells |
 | **Levels** | add, duplicate, reorder and delete levels (up to 12). Paint the 16×16 map: each cell is a wall, door, locked door, stairs, secret wall, extra wall, or open space with its own **floor** and **ceiling** (or open sky). Place monster groups, people, props and scenery. Write events with the same script editor as NPC dialogue: messages, items, keys, gold, healing, teleports, stairs, taking objects, opening walls, sounds and winning, plus dialogue, questions, conditions and quest flags. Set each level's name, texture set, music and merchant. A live first-person preview shows the exact view the console draws, and **Play from here** starts the game at the selected cell. |
 | **Texture sets** | add, duplicate and delete sets (up to 12). Each set has up to 4 walls, a door, a locked door, stairs, an optional extra wall, up to 5 floor/ceiling textures and a sky, plus the open cell types (floor + ceiling pairs). |
 | **Monsters** | sprite (idle and attack; the hit flash is generated), size, HP, attack, defence, XP, gold, flee chance, fire weakness, boss, special attack, and all battle texts |
@@ -17,7 +17,9 @@ Open `index.html` in any modern browser (Chrome, Edge, Firefox or Safari). Your 
 | **Items** | weapons and armour (up to 8 each), consumables (up to 3), battle loot |
 | **Sounds** | the 8 engine sound effects plus up to 8 of your own: tone or noise, pitch, volume, length, fade, pitch sweep, with ▶ preview |
 | **Music** | up to 32 two-voice songs on a clickable piano roll or as note text, with live PSG playback; choose the title, battle, boss, victory, defeat and ending songs |
-| **Screens** | the literal text on the explore, battle, status, ending and title screens |
+| **Palettes** | up to 8 palettes of 16 colours picked from the Master System's 64. Each level picks one in its properties, and so does the title. Each palette has its own shading map (what each slot turns into on east/west walls), editable per slot or picked automatically from that palette. A texture set used with two palettes costs 2 extra ROM banks. |
+| **Font & HUD** | redraw any of the 46 characters (7×7), choose the text and shadow colours, and import or export the whole font as a PNG sheet. Edit the background tile and the 8 frame pieces that draw every box; "mirror" builds all pieces from one. |
+| **Screens** | the literal text on the explore, battle, status, ending and title screens, previewed with the game's real tiles |
 
 The pixel editor (pencil, line, rectangle, fill, picker, mirror, rotate, wrap-scroll, copy/paste) works with the 16-colour SMS palette. **Import PNG** matches any image to the palette (magenta or alpha = transparent in sprites), and **Export PNG** saves the current image.
 
@@ -44,4 +46,4 @@ clang --target=wasm32 -O2 -nostdlib -ffreestanding -Iwasm/include -fvisibility=h
 python3 build.py ../engine index.html
 ```
 
-Tests: `node test/compare.js default.json ../engine/gen/layout.json ../engine/dungeon.sms ../engine/dungeon.sms` (byte-identical ROM), `node test/negative.js` (broken content is rejected), and the Playwright scripts in `test/` (`ui.py`, `interact.py`, `scenario.py`, `npc_ui.py`) drive the editor in a headless browser.
+Tests: `node test/compare.js default.json ../engine/gen/layout.json ../engine/dungeon.sms ../engine/dungeon.sms` (byte-identical ROM), `node test/negative.js` (broken content is rejected), and the Playwright scripts in `test/` (`ui.py`, `interact.py`, `scenario.py`, `npc_ui.py`, `looks_ui.py`) drive the editor in a headless browser.

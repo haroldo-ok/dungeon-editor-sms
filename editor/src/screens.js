@@ -20,42 +20,44 @@
   function join(head, secs) {
     return head.join("\n").replace(/\n+$/, "") + "\n\n" + LAY.screen_names.map(n => `[${n}]\n` + secs[n].join("\n").replace(/\n+$/, "") + "\n").join("\n");
   }
-  function glyph(ctx, ch, x, y, col) {
-    const g = LAY.glyphs[ch]; if (!g) return;
-    for (let gy = 0; gy < 7; gy++) for (let gx = 0; gx < 5; gx++) if (g[gy][gx] === "1") {
-      ctx.fillStyle = "#000"; ctx.fillRect(x + gx + 2, y + gy + 1, 1, 1);
-    }
-    for (let gy = 0; gy < 7; gy++) for (let gx = 0; gx < 5; gx++) if (g[gy][gx] === "1") { ctx.fillStyle = col; ctx.fillRect(x + gx + 1, y + gy, 1, 1); }
-  }
-  function drawScreen(cv, rows, name, base) {
-    const ctx = cv.getContext("2d"), C = LAY.colors;
-    const grid = name === "explore" ? rows : rows.map((r, y) => r);
-    ctx.fillStyle = Pix.css(LAY, C.NAVY); ctx.fillRect(0, 0, 256, 192);
-    const cream = Pix.css(LAY, C.CREAM);
-    // underlying explore rows for screens drawn over it (identical rows are left alone)
-    const eff = name === "explore" ? grid : grid.map((r, y) => r);
-    for (let y = 0; y < 24; y++) for (let x = 0; x < 32; x++) {
-      const ch = (eff[y] || "")[x] || " ", X = x * 8, Y = y * 8;
-      if (ch === "#" || ch === "@") {
-        const n = (dx, dy) => { const c = ((eff[y + dy] || "")[x + dx]); return c === ch; };
-        ctx.fillStyle = Pix.css(LAY, C.BROWN);
-        if (n(-1, 0) || n(1, 0)) ctx.fillRect(X, Y + 3, 8, 2);
-        if (n(0, -1) || n(0, 1)) ctx.fillRect(X + 3, Y, 2, 8);
-        ctx.fillStyle = Pix.css(LAY, C.TAN);
-        if (n(1, 0)) ctx.fillRect(X + 4, Y + 3, 4, 1); if (n(-1, 0)) ctx.fillRect(X, Y + 3, 4, 1);
-        if (n(0, 1)) ctx.fillRect(X + 3, Y + 4, 1, 4); if (n(0, -1)) ctx.fillRect(X + 3, Y, 1, 4);
-      } else if (ch === "m") { ctx.fillStyle = "#30384a"; ctx.fillRect(X, Y, 8, 8); ctx.fillStyle = "#3c4659"; ctx.fillRect(X, Y, 7, 7); }
-      else if (ch !== "v" && ch !== " ") {
-        if (/[a-z]/.test(ch)) {
-          let k = x; while (k > 0 && eff[y][k - 1] === ch) k--;
-          const s = (SAMPLE[ch] || "").padEnd(32)[x - k] || " ";
-          if (s !== " ") glyph(ctx, s, X, Y, Pix.css(LAY, C.KHAKI));
-        } else glyph(ctx, ch, X, Y, cream);
+  /* replay the engine's draw lists (hud.c draw_screen) into a 32x24 tile map */
+  function tileMap(ops, nm) {
+    const T0 = 1 + LAY.font.length, map = Array.from({ length: 24 }, () => new Array(32).fill(0));
+    const run = list => {
+      let p = 0;
+      for (;;) {
+        const op = list[p++];
+        if (op === 1) map[list[p++]].fill(0);
+        else if (op === 2) { const [x, y, n] = list.slice(p, p + 3); p += 3; for (let i = 0; i < n; i++) map[y][x + i] = 0; }
+        else if (op === 3) {
+          const [x0, y0, x1, y1] = list.slice(p, p + 4); p += 4;
+          map[y0][x0] = T0; map[y0][x1] = T0 + 2; map[y1][x0] = T0 + 5; map[y1][x1] = T0 + 7;
+          for (let i = x0 + 1; i < x1; i++) { map[y0][i] = T0 + 1; map[y1][i] = T0 + 6; }
+          for (let i = y0 + 1; i < y1; i++) { map[i][x0] = T0 + 3; map[i][x1] = T0 + 4; }
+        } else if (op === 4) {
+          const [x, y, n] = list.slice(p, p + 3); p += 3;
+          for (let i = 0; i < n; i++) { const ch = String.fromCharCode(list[p++]); map[y][x + i] = ch === " " ? 0 : 1 + LAY.font.indexOf(ch); }
+        } else break;
       }
+    };
+    run(ops.explore);
+    if (nm !== "explore") run(ops[nm]);
+    for (const [f, v] of Object.entries(LAY.screen_fields[nm] || {})) {      // sample values in the live fields
+      if ((f === "u" || f === "w") && nm !== "battle") continue;       // menus only appear on demand
+      const [x, y, w] = v, s = (SAMPLE[f] || "").slice(0, w);
+      for (let i = 0; i < w; i++) map[y][x + i] = s[i] && s[i] !== " " ? 1 + LAY.font.indexOf(s[i]) : 0;
     }
-    if (base) {
-      const vy = eff.findIndex(r => r.includes("v"));
-      if (vy >= 0) { const vx = eff[vy].indexOf("v"); ctx.imageSmoothingEnabled = false; ctx.drawImage(base, vx * 8, vy * 8, 128, 96); }
+    return map;
+  }
+  function drawScreen(cv, nm, base, rows) {
+    const g = App.good; if (!g || !g.info.SCREEN_OPS) return;
+    App.drawTiles(cv, tileMap(g.info.SCREEN_OPS, nm), App.hudTilesNow());
+    const vy = rows.findIndex(r => r.includes("v"));
+    if (base && vy >= 0) { const vx = rows[vy].indexOf("v"), ctx = cv.getContext("2d"); ctx.imageSmoothingEnabled = false; ctx.drawImage(base, vx * 8, vy * 8, 128, 96); }
+    if (rows.some(r => r.includes("m"))) {
+      const my = rows.findIndex(r => r.includes("m")), mx = rows[my].indexOf("m"), ctx = cv.getContext("2d");
+      const mw = rows[my].split("").filter(c => c === "m").length, mh = rows.filter(r => r.includes("m")).length;
+      ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.fillRect(mx * 8, my * 8, mw * 8, mh * 8);
     }
   }
 
@@ -68,7 +70,6 @@
     const cv = h("canvas", { width: 256, height: 192, style: { width: "512px", maxWidth: "100%", imageRendering: "pixelated", borderRadius: "6px" } });
     const errs = (App.result && App.result.errors || []).filter(e => e.where && e.where.tab === "screens");
     const ta = h("textarea", { rows: 26, cols: 34, spellcheck: "false", style: { width: "34ch", fontSize: "13px", lineHeight: "1.25", whiteSpace: "pre", overflow: "auto" },
-      oninput: e => drawScreen(cv, e.target.value.split("\n").map(r => r.toUpperCase().replace(/[^A-Z0-9 !'+,\-./:>?#@vm]/g, c => /[a-z]/.test(c) ? c : " ")), nm, base),
       onchange: e => {
         const tpl = LAY.screen_rows[nm];
         const lines = e.target.value.split("\n").slice(0, 24);
@@ -90,7 +91,7 @@
         const li = Math.max(0, g.project.levels.findIndex(l => l.id === P.start[0]));
         App.screen3d(base, Render3D.render(g, LAY, g.rom, P.start[1], P.start[2], P.start[3], 0, li));
       }
-      drawScreen(cv, rows, nm, base);
+      drawScreen(cv, nm, base, rows);
     };
     App.onCompiled = draw;
     setTimeout(draw);

@@ -534,8 +534,43 @@
     checkText(MAP_HELP, "automap help (first consumable's name)", { tab: "items" });
     need(P.text.ending.length === 3, "3 ending texts", { tab: "game" });
     P.text.ending.forEach((t, i) => checkText(t, `ending text ${i + 1}`, { tab: "game" }));
+    // ---------------------------------------------------------------- look
+    const HX = "0123456789abcdef";
+    const PALS = (P.palettes && P.palettes.length) ? P.palettes : [{ id: "DEFAULT", colors: LAY.pal }];
+    const PAL_IDS = ids(PALS);
+    need(PALS.length >= 1 && PALS.length <= LAY.max_palettes && new Set(PAL_IDS).size === PAL_IDS.length, `1 to ${LAY.max_palettes} palettes with unique names`, { tab: "palettes" });
+    for (const p of PALS) need(Array.isArray(p.colors) && p.colors.length === 16 && p.colors.every(c => c.length === 3 && c.every(v => Number.isInteger(v) && v >= 0 && v <= 3)),
+      `palette ${p.id}: 16 colours`, { tab: "palettes", id: p.id });
+    const SHADE0 = P.shade || LAY.dark, PAL_SHADE = {};        // a palette without its own shading uses the old project-wide one
+    for (const p of PALS) {
+      const sh = p.shade || SHADE0;
+      need(sh.length === 16 && sh.every(v => Number.isInteger(v) && v >= 0 && v <= 15), `palette ${p.id}: shading is 16 palette slots`, { tab: "palettes", id: p.id });
+      PAL_SHADE[p.id] = sh;
+    }
+    for (const L of LEVELS) need(PAL_IDS.includes(L.palette || PAL_IDS[0]), `level ${L.id}: unknown palette ${L.palette}`, { tab: "levels", level: L.id });
+    const FD = P.font || {};
+    const GLYPHS = FD.glyphs || LAY.glyphs;
+    if (FD.glyphs) {
+      const want = Object.keys(LAY.glyphs).sort().join(""), got = Object.keys(FD.glyphs).sort().join("");
+      need(want === got, "font: one glyph for each character", { tab: "font" });
+      for (const [ch, rows] of Object.entries(FD.glyphs))
+        need(rows.length === 7 && rows.every(r => r.length === 7 && /^[01]+$/.test(r)), `font glyph '${ch}': 7 rows of 7 bits`, { tab: "font", id: ch });
+    }
+    const FONT_FG = FD.fg === undefined ? 15 : FD.fg, FONT_SH = FD.shadow === undefined ? 0 : FD.shadow;
+    need(FONT_FG >= 0 && FONT_FG <= 15 && (FONT_SH === null || (FONT_SH >= 0 && FONT_SH <= 15)), "font colours are palette slots 0-15", { tab: "font" });
+    const tileOk = (rows, what) => need(Array.isArray(rows) && rows.length === 8 && rows.every(r => r.length === 8 && /^[0-9a-f]+$/.test(r)), `${what}: 8 rows of 8 palette digits`, { tab: "font" });
+    const HD = P.hud || {};
+    const HUD_BG = HD.bg && tileOk(HD.bg, "HUD background tile") ? unpix(HD.bg, TRANSP) : Array.from({ length: 8 }, () => new Array(8).fill(CO.NAVY));
+    let FRAME = LAY.frame_default.map(t => unpix(t, TRANSP));
+    if (HD.frame && need(HD.frame.length === 8, "HUD frame: 8 tiles", { tab: "font" }) && HD.frame.every(t => tileOk(t, "HUD frame tile"))) FRAME = HD.frame.map(t => unpix(t, TRANSP));
+    const TI = P.title || { mode: "text" };
+    need(["text", "image", "picture"].includes(TI.mode), "title: text, image or picture", { tab: "game" });
+    need(PAL_IDS.includes(TI.palette || PAL_IDS[0]), "title: unknown palette", { tab: "game" });
+    if (TI.mode === "image") need(Array.isArray(TI.image) && TI.image.length === 48 && TI.image.every(r => r.length === 64 && /^[0-9a-f.]+$/.test(r)), "title image: 64x48 pixels", { tab: "game" });
+    if (TI.mode === "picture") need(TI.picture && Array.isArray(TI.picture.rows) && TI.picture.rows.length === 192 && TI.picture.rows.every(r => r.length === 256 && /^[0-9a-f]+$/.test(r))
+      && Array.isArray(TI.picture.colors) && TI.picture.colors.length === 16, "title picture: 256x192 pixels and 16 colours", { tab: "game" });
     const logo = P.text.logo || ["SMS", "DUNGEON"];
-    need(logo.length >= 1 && logo.length <= 2 && logo.every(t => t.length >= 1 && t.length <= 10 && Array.from(t).every(c => c === " " || c in LAY.glyphs)),
+    need(logo.length >= 1 && logo.length <= 2 && logo.every(t => t.length >= 1 && t.length <= 10 && Array.from(t).every(c => c === " " || c in GLYPHS)),
       "title logo: 1 or 2 lines of at most 10 letters/digits", { tab: "game" });
     for (const k of ["hp", "mp", "atk", "df"]) need(PL[k] >= 1 && PL[k] <= 99, `player ${k}: 1-99`, { tab: "game" });
     need(PL.keys >= 0 && PL.keys <= 9, "player keys 0-9", { tab: "game" });
@@ -552,9 +587,15 @@
     const B = LAY.banks;
     const CONTENTBANK = B.content, DATABANK = B.data, MUSICBANK = B.music, SPRBANK = B.sprite;
     const NSPRBANK = Math.ceil(SPRITES.length / 8);
-    const THEMEBANK0 = SPRBANK + NSPRBANK, THEMEBANK = {};
-    THEME_NAMES.forEach((tn, i) => { THEMEBANK[tn] = THEMEBANK0 + 3 * i; });
-    const NBANKS = THEMEBANK0 + 3 * THEME_NAMES.length;
+    // one floor bank per texture set; wall + door banks per (texture set, palette) a level uses,
+    // because walls are pre-shaded with that palette's shading map
+    const THEMEBANK0 = SPRBANK + NSPRBANK, FLOORBANK = {};
+    THEME_NAMES.forEach((tn, i) => { FLOORBANK[tn] = THEMEBANK0 + i; });
+    const COMBOS = [], combo = L => L.theme + "\u0000" + (L.palette || PAL_IDS[0]);
+    for (const L of LEVELS) if (!COMBOS.includes(combo(L))) COMBOS.push(combo(L));
+    const WALLBANK0 = THEMEBANK0 + THEME_NAMES.length;
+    const LEVEL_BANKS = LEVELS.map(L => { const w = WALLBANK0 + 2 * COMBOS.indexOf(combo(L)); return [FLOORBANK[L.theme], w, w + 1]; });
+    const NBANKS = WALLBANK0 + 2 * COMBOS.length;
     if (!need(NBANKS <= 256, "ROM too big (more than 4 MiB)", { tab: "themes" })) return { errors };
     const banks = {};
 
@@ -586,6 +627,10 @@
       loot_item: CONS.indexOf(P.loot.item), loot_one_in: P.loot.one_in, nsfx: P.sounds.length, nsongs: P.songs.length };
     for (const [k, v] of Object.entries(scal)) put1(k, v);
     for (const r of LAY.song_roles) put1("mus_" + r.toLowerCase(), SONG_NAMES.indexOf(P.music[r]));
+    put1("title_mode", TI.mode === "picture" ? 1 : 0);
+    put1("title_pal", PAL_IDS.indexOf(TI.palette || PAL_IDS[0]));
+    PALS.forEach((p, i) => cb.set(palBytes(p.colors), CF.pal_tab[0] + i * 16));
+    put("level_pal", LEVELS.map(L => PAL_IDS.indexOf(L.palette || PAL_IDS[0])));
     put1("scr_ops", 0x8000 + scrAt); put1("ev_script", 0x8000 + evAt); put("scr_op_start", starts);
     put1("text_intro", S(P.text.intro)); put1("text_map", S(MAP_HELP));
     for (let i = 0; i < 3; i++) put1("text_ending" + i, S(P.text.ending[i]));
@@ -621,8 +666,9 @@
     THEME_NAMES.forEach((tn, i) => {
       cb.set(THEME[tn].kinds, CF.theme_kinds[0] + i * 128);
       cb.set(THEME[tn].mapcol, CF.theme_mapcol[0] + i * 32);
-      cb.set([THEMEBANK[tn], THEMEBANK[tn] + 1, THEMEBANK[tn] + 2], CF.theme_bank[0] + i * 3);
+
     });
+    LEVEL_BANKS.forEach((lb, i) => cb.set(lb, CF.level_bank[0] + i * 3));
     put("weapon_name", P.weapons.map(w => S(w.name))); put("armor_name", P.armors.map(w => S(w.name)));
     put("weapon_atk", P.weapons.map(w => w.bonus)); put("armor_def", P.armors.map(w => w.bonus));
     put("weapon_cost", P.weapons.map(w => w.price)); put("armor_cost", P.armors.map(w => w.price));
@@ -649,11 +695,24 @@
     // data bank: logos, maps, minimap tiles
     const D = LAY.data;
     const db = new Uint8Array(BANK);
-    const LOGO = logoOverlay(LAY, logo.map((t, i) => [t, logo.length === 2 ? [3, 20][i] : 12]));
-    db.set(LOGO, D.logo); db.set(LAY.the_end, D.end);
     LEVEL_BYTES.forEach((lb, i) => db.set(lb, D.maps + i * 256));
     THEME_NAMES.forEach((tn, i) => db.set(minimapTiles(LAY, THEME[tn]), D.mmt + i * 288));
+    const HUDT = hudTiles(LAY, HUD_BG, GLYPHS, FONT_FG, FONT_SH, FRAME);
+    db.set(HUDT.flatMap(planarTile), D.hud);
     banks[DATABANK] = db;
+    const tb = new Uint8Array(BANK), TT = LAY.title;
+    tb.set(logoOverlay(LAY, [["THE END", 16]], GLYPHS), TT.end);
+    let ART, picTiles = 0;
+    if (TI.mode === "text") ART = logoOverlay(LAY, logo.map((t, i) => [t, logo.length === 2 ? [3, 20][i] : 12]), GLYPHS);
+    else if (TI.mode === "image") ART = imageRuns(TI.image);
+    else {
+      const pb = pictureBlob(TI.picture, palBytes);
+      picTiles = pb.ntiles;
+      if (!need(pb.ntiles <= TT.max_tiles, `the title picture needs ${pb.ntiles} different 8x8 tiles; the limit is ${TT.max_tiles} - simplify it (flat areas and repeats are free)`, { tab: "game" })) return { errors };
+      ART = pb.bytes;
+    }
+    tb.set(ART, TT.art);
+    banks[LAY.banks.title] = tb;
 
     // music bank
     const mus = buildMusic(P.songs, LAY, err);
@@ -663,10 +722,13 @@
     // texture sets and sprites
     for (const tn of THEME_NAMES) {
       const T = THEME[tn];
-      banks[THEMEBANK[tn]] = floorBank(T, BANK);
-      banks[THEMEBANK[tn] + 1] = wallBank(T.wall_a, LAY.dark, BANK);
-      banks[THEMEBANK[tn] + 2] = wallBank(T.wall_b, LAY.dark, BANK);
+      banks[FLOORBANK[tn]] = floorBank(T, BANK);
     }
+    COMBOS.forEach((cmb, i) => {
+      const [tn, pid] = cmb.split("\u0000"), T = THEME[tn], sh = PAL_SHADE[pid];
+      banks[WALLBANK0 + 2 * i] = wallBank(T.wall_a, sh, BANK);
+      banks[WALLBANK0 + 2 * i + 1] = wallBank(T.wall_b, sh, BANK);
+    });
     for (let i = 0; i < NSPRBANK; i++) banks[SPRBANK + i] = spriteBank(SPRITES.slice(i * 8, i * 8 + 8), TRANSP, BANK);
 
     // the ROM: engine template + content banks, padded to a power of two
@@ -678,21 +740,23 @@
       errors, rom, banks, project: P, stats: {
         levels: LEVELS.length, themes: THEME_NAMES.length, monsters: NMON, kinds: KINDS.length, events: NEV, objects: NOBJ,
         messages: MESSAGES.length, sprites: SPRITES.length, nbanks: NBANKS, romKiB: size * 16, contentFree: ctFree,
-        contentUsed: varr.length, musicBytes: mus.used, decor: NDECOR, flags: FLAG_IDS.size, npcs: NPCS.length
+        contentUsed: varr.length, musicBytes: mus.used, decor: NDECOR, flags: FLAG_IDS.size, npcs: NPCS.length, picTiles
       },
-      info: { THEME, THEMEBANK, KIND_FRAME, KIND_CLS, OBJKIND, SPRBANK, LEVEL_BYTES, MESSAGES, SPRITES, FLAGS: [...FLAG_IDS.keys()] }
+      info: { THEME, LEVEL_BANKS, KIND_FRAME, KIND_CLS, OBJKIND, SPRBANK, LEVEL_BYTES, MESSAGES, SPRITES, FLAGS: [...FLAG_IDS.keys()], HUDT, GLYPHS,
+        SCREEN_OPS: Object.fromEntries(SCREEN_NAMES.map(nm => [nm, screenOps(SCR, FRAMES, nm)])) }
     };
   }
 
   // ------------------------------------------------------------------ bank builders
-  function logoOverlay(LAY, lines) {
+  function logoOverlay(LAY, lines, glyphs) {
+    glyphs = glyphs || LAY.glyphs;
     const W = 64, H = 48, CO = LAY.colors;
     const fill = Array.from({ length: H }, () => new Array(W).fill(null));
     for (const [text, top] of lines) {
       const width = text.length * 6 - 1, x0 = Math.floor((W - width) / 2);
       Array.from(text).forEach((ch, ci) => {
         if (ch === " ") return;
-        LAY.glyphs[ch].forEach((row, gy) => {
+        glyphs[ch].forEach((row, gy) => {
           for (let gx = 0; gx < row.length; gx++) {
             if (row[gx] !== "1") continue;
             for (let dy = 0; dy < 2; dy++) {
@@ -722,6 +786,60 @@
     }
     runs.push(0xFF);
     return runs;
+  }
+
+  function palBytes(colors) { return colors.map(([r, g, b]) => r | (g << 2) | (b << 4)); }
+
+  /* HUD tiles: background, the font over it, 8 frame pieces, the target arrow */
+  function hudTiles(LAY, bg, glyphs, fg, shadow, frame) {
+    const out = [bg.map(r => r.slice())];
+    for (const ch of LAY.font) {
+      const g = bg.map(r => r.slice()), ink = bg.map(r => r.map(() => false));
+      if (ch !== " ") glyphs[ch].forEach((row, y) => Array.from(row).forEach((bit, x) => {
+        if (bit !== "1" || x + 1 >= 8) return;
+        g[y][x + 1] = fg; ink[y][x + 1] = true;
+        if (shadow !== null && y + 1 < 8 && x + 2 < 8 && !ink[y + 1][x + 2]) g[y + 1][x + 2] = shadow;
+      }));
+      out.push(g);
+    }
+    for (const t of frame) out.push(t.map(r => r.slice()));
+    const C = LAY.colors;
+    out.push(["01111110", "12222221", "01222210", "00122100", "00011000", "00000000", "00000000", "00000000"].map(r => Array.from(r, c => [0, C.DRED, C.WHITE][+c])));
+    return out;
+  }
+
+  /* a 64x48 title image ('.' = see-through) -> stamp runs */
+  function imageRuns(rows) {
+    const out = [];
+    rows.forEach((r, y) => {
+      let x = 0;
+      while (x < 64) {
+        if (r[x] === ".") { x++; continue; }
+        let n = 1; while (x + n < 64 && r[x + n] === r[x]) n++;
+        out.push(x, y, n, "0123456789abcdef".indexOf(r[x])); x += n;
+      }
+    });
+    out.push(0xFF);
+    return out;
+  }
+
+  /* a 256x192 picture -> [tile count, palette, name table, tiles]; flipped repeats are shared */
+  function pictureBlob(pic, palBytes) {
+    const px = pic.rows.map(r => Array.from(r, c => "0123456789abcdef".indexOf(c)));
+    const tiles = [], seen = new Map(), names = [];
+    const key = t => t.map(r => r.join("")).join("/");
+    for (let ty = 0; ty < 24; ty++) for (let tx = 0; tx < 32; tx++) {
+      const t = []; for (let y = 0; y < 8; y++) t.push(px[ty * 8 + y].slice(tx * 8, tx * 8 + 8));
+      const hf = t.map(r => r.slice().reverse()), vf = t.slice().reverse(), hv = hf.slice().reverse();
+      let hit = null;
+      for (const [fl, v] of [[0, t], [0x200, hf], [0x400, vf], [0x600, hv]]) { const k = key(v); if (seen.has(k)) { hit = seen.get(k) | fl; break; } }
+      if (hit === null) { seen.set(key(t), tiles.length); tiles.push(t); hit = tiles.length - 1; }
+      names.push(hit);
+    }
+    const bytes = [tiles.length & 255, tiles.length >> 8, ...palBytes(pic.colors)];
+    for (const n of names) bytes.push(n & 255, n >> 8);
+    for (const t of tiles) bytes.push(...planarTile(t));
+    return { bytes, ntiles: tiles.length, tiles, names };
   }
 
   function planarTile(px) {
@@ -898,7 +1016,7 @@
     return f % 2 === 0 ? f : f + 1;
   }
 
-  const api = { compile, CompileError, parseNote, voiceTokens, compileVoice, logoOverlay, unpix, planarTile, NOTE_NAMES };
+  const api = { compile, CompileError, parseNote, voiceTokens, compileVoice, logoOverlay, unpix, planarTile, NOTE_NAMES, pictureBlob, hudTiles, imageRuns };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.DCC = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

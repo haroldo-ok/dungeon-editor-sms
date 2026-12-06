@@ -4,9 +4,9 @@
    "id": "KEEP",
    "name": "THE KEEP",
    "banks": [
-    32,
     33,
-    34
+    37,
+    38
    ],
    "kinds": [
     0,
@@ -143,9 +143,9 @@
    "id": "CRYPT",
    "name": "THE CRYPT",
    "banks": [
-    35,
-    36,
-    37
+    34,
+    39,
+    40
    ],
    "kinds": [
     0,
@@ -282,9 +282,9 @@
    "id": "MINES",
    "name": "THE MINES",
    "banks": [
-    38,
-    39,
-    40
+    35,
+    41,
+    42
    ],
    "kinds": [
     0,
@@ -421,9 +421,9 @@
    "id": "CATACOMBS",
    "name": "CATACOMBS",
    "banks": [
-    41,
-    42,
-    43
+    36,
+    43,
+    44
    ],
    "kinds": [
     0,
@@ -1718,7 +1718,7 @@
    16
   ]
  ],
- "spr_bank": 27,
+ "spr_bank": 28,
  "pose_bank0": 2,
  "messages": [
   "STAIRS LIE BEHIND A LOCKED|DOOR IN THE SOUTH EAST",
@@ -3047,5 +3047,31 @@
     ]
    }
   }
- }
+ },
+ "palettes": [
+  [
+   0,
+   21,
+   42,
+   63,
+   1,
+   6,
+   27,
+   4,
+   9,
+   30,
+   16,
+   36,
+   57,
+   62,
+   26,
+   47
+  ]
+ ],
+ "level_pal": [
+  0,
+  0,
+  0,
+  0
+ ]
 }

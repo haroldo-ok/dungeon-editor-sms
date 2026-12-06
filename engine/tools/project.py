@@ -14,7 +14,7 @@ import json, os, sys, types
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from art import TRANSP
+from art import TRANSP, PAL, DARK
 
 HEX = "0123456789abcdef"
 
@@ -79,6 +79,18 @@ def export(C, screens_text):
     P["songs"] = [dict(id=n, tempo=t, loop=l, melody=m, bass=b) for n, t, l, m, b in C.SONGS]
     P["music"] = dict(getattr(C, "MUSIC", {r: r for r in ("TITLE", "BATTLE", "BOSS", "VICTORY", "GAMEOVER", "ENDING")}))
     P["screens"] = screens_text
+    # look: palettes, wall shading, font, HUD tiles, title screen
+    import gen_defaults
+    shade0 = list(getattr(C, "SHADE", None) or DARK)
+    P["palettes"] = [dict(id=p["id"], colors=[list(c) for c in p["colors"]], shade=list(p.get("shade") or shade0)) for p in
+                     getattr(C, "PALETTES", None) or [dict(id="DEFAULT", colors=PAL)]]
+    for L, L0 in zip(P["levels"], C.LEVELS):
+        L["palette"] = L0.get("palette", P["palettes"][0]["id"])
+    P["font"] = gen_defaults.font(C)
+    P["hud"] = gen_defaults.hud(C)
+    T = dict(getattr(C, "TITLE", None) or dict(mode="text"))
+    P["title"] = dict(mode=T["mode"], palette=T.get("palette", P["palettes"][0]["id"]),
+                      image=T.get("image"), picture=T.get("picture"))
     return P
 
 
@@ -126,6 +138,20 @@ def as_content(P):
     C.SONGS = [(s["id"], s["tempo"], s["loop"], s["melody"], s["bass"]) for s in P["songs"]]
     C.MUSIC = dict(P["music"])
     C.SCREENS = P.get("screens")
+    if P.get("palettes"):
+        C.PALETTES = [dict(id=p["id"], colors=[tuple(c) for c in p["colors"]], **({"shade": list(p["shade"])} if p.get("shade") else {}))
+                      for p in P["palettes"]]
+    if P.get("shade"):
+        C.SHADE = list(P["shade"])
+    for L, L0 in zip(C.LEVELS, P["levels"]):
+        if L0.get("palette"):
+            L["palette"] = L0["palette"]
+    if P.get("font"):
+        C.FONT = P["font"]
+    if P.get("hud"):
+        C.HUD = P["hud"]
+    if P.get("title"):
+        C.TITLE = {k: v for k, v in P["title"].items() if v is not None}
     return C
 
 

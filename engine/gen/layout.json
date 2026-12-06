@@ -6,12 +6,13 @@
   "content": 24,
   "data": 25,
   "music": 26,
-  "sprite": 27,
+  "title": 27,
+  "sprite": 28,
   "fixed": 24
  },
  "content": {
   "hdr": 64,
-  "var": 5367,
+  "var": 5507,
   "fields": {
    "magic0": [
     0,
@@ -213,48 +214,58 @@
     1,
     1
    ],
-   "text_intro": [
+   "title_mode": [
     40,
-    2,
+    1,
     1
    ],
-   "text_map": [
+   "title_pal": [
+    41,
+    1,
+    1
+   ],
+   "text_intro": [
     42,
     2,
     1
    ],
-   "text_ending0": [
+   "text_map": [
     44,
     2,
     1
    ],
-   "text_ending1": [
+   "text_ending0": [
     46,
     2,
     1
    ],
-   "text_ending2": [
+   "text_ending1": [
     48,
     2,
     1
    ],
-   "heal_label": [
+   "text_ending2": [
     50,
     2,
     1
    ],
-   "fire_label": [
+   "heal_label": [
     52,
     2,
     1
    ],
-   "ev_script": [
+   "fire_label": [
     54,
     2,
     1
    ],
-   "scr_ops": [
+   "ev_script": [
     56,
+    2,
+    1
+   ],
+   "scr_ops": [
+    58,
     2,
     1
    ],
@@ -368,7 +379,7 @@
     32,
     12
    ],
-   "theme_bank": [
+   "level_bank": [
     4477,
     3,
     12
@@ -482,6 +493,16 @@
     5357,
     2,
     5
+   ],
+   "pal_tab": [
+    5367,
+    16,
+    8
+   ],
+   "level_pal": [
+    5495,
+    1,
+    12
    ]
   },
   "mondef": 25
@@ -504,11 +525,99 @@
   "objects_per_level": 16
  },
  "data": {
-  "logo": 0,
-  "end": 4096,
-  "maps": 8192,
-  "mmt": 11264
+  "maps": 0,
+  "mmt": 3072,
+  "hud": 6656
  },
+ "title": {
+  "end": 0,
+  "art": 2048,
+  "max_tiles": 384
+ },
+ "max_palettes": 8,
+ "hud_count": 57,
+ "frame_default": [
+  [
+   "aaaaaaaa",
+   "aaaaaaaa",
+   "aaaaaaaa",
+   "aaaaaaaa",
+   "aaaa2222",
+   "aaaa2111",
+   "aaaa2111",
+   "aaaa2111"
+  ],
+  [
+   "aaaaaaaa",
+   "aaaaaaaa",
+   "aaaaaaaa",
+   "aaaaaaaa",
+   "66666666",
+   "55555555",
+   "55555555",
+   "44444444"
+  ],
+  [
+   "aaaaaaaa",
+   "aaaaaaaa",
+   "aaaaaaaa",
+   "aaaaaaaa",
+   "2222aaaa",
+   "1112aaaa",
+   "1112aaaa",
+   "1112aaaa"
+  ],
+  [
+   "aaaa6554",
+   "aaaa6554",
+   "aaaa6554",
+   "aaaa6554",
+   "aaaa6554",
+   "aaaa6554",
+   "aaaa6554",
+   "aaaa6554"
+  ],
+  [
+   "6554aaaa",
+   "6554aaaa",
+   "6554aaaa",
+   "6554aaaa",
+   "6554aaaa",
+   "6554aaaa",
+   "6554aaaa",
+   "6554aaaa"
+  ],
+  [
+   "aaaa2111",
+   "aaaa2111",
+   "aaaa2111",
+   "aaaa2222",
+   "aaaaaaaa",
+   "aaaaaaaa",
+   "aaaaaaaa",
+   "aaaaaaaa"
+  ],
+  [
+   "66666666",
+   "55555555",
+   "55555555",
+   "44444444",
+   "aaaaaaaa",
+   "aaaaaaaa",
+   "aaaaaaaa",
+   "aaaaaaaa"
+  ],
+  [
+   "1112aaaa",
+   "1112aaaa",
+   "1112aaaa",
+   "2222aaaa",
+   "aaaaaaaa",
+   "aaaaaaaa",
+   "aaaaaaaa",
+   "aaaaaaaa"
+  ]
+ ],
  "music": {
   "songs": 128,
   "notes": 288,

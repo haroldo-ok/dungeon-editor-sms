@@ -30,11 +30,14 @@ The ROM is split into an **engine** that never changes and **content banks** tha
 | 0–1 | code (renderer, game logic, HUD, battles, menus) | no |
 | 2–23 | the 22 camera-pose tables | no |
 | 24 | content tables + all text: monsters, kinds, events and NPC talk scripts, objects, scenery, levels, items, shops, XP, sound effects, screen draw lists, messages | yes |
-| 25 | title / ending logos, level maps, minimap tiles | yes |
+| 25 | level maps, minimap tiles, HUD tiles (background, font, frame) | yes |
 | 26 | music (period table, song table, note streams) | yes |
-| 27… | sprites, 8 frames per bank, then 3 banks per texture set | yes |
+| 27 | title: THE END runs, and the title logo or image runs, or a full-screen title picture | yes |
+| 28… | sprites, 8 frames per bank, then 3 banks per texture set | yes |
 
 The content bank sits in slot 2 whenever game logic runs; the C code reads it through fixed-offset macros generated into `gen/gen.h` (`MAX_*` sized tables, then a variable area for event scripts, screen draw lists and a string pool). Code that maps something else into slot 2 restores it with `CONTENT_ON()`. The VBlank handler pages the music bank in while it steps the voices (after the buffer flip, so the flip stays inside VBlank) and puts slot 2 back. Sound effects are a table too (`SOUNDS` in `content.py`: tone or noise, start volume, length, decay rate and pitch sweep).
+
+Palettes are data too: up to 8 palettes of 16 colours in the content bank, one chosen per level (loaded on level change, with paced CRAM writes) and one for the title. Textures store palette slots, so a palette recolours everything; the east/west wall shading is a slot-to-slot map per palette, baked into the wall banks, so each (texture set, palette) pair used by a level gets its own two wall banks (levels sharing both share the banks; floors stay one bank per texture set). The font (7x7 glyphs), its text and shadow colours, and the HUD background and frame tiles come from the project. The title is either a logo (from the font, or a 64x48 image with see-through pixels) stamped over the turning view, or a 256x192 picture with its own 16 colours (at most 384 tiles; flipped repeats are shared).
 
 Engine limits: 12 levels, 12 texture sets, 64 objects in the game (16 per level, NPCs included), 128 events, 24 monsters, 64 object kinds (monsters + props + NPCs + scenery), 32 quest flags, 255 messages, 16 sound effects, 32 songs.
 

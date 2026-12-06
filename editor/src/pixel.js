@@ -6,7 +6,13 @@
   const HEX = "0123456789abcdef";
   let clipboard = null;
 
-  function rgbOf(LAY, i) { const p = LAY.pal[i]; return [p[0] * 85, p[1] * 85, p[2] * 85]; }
+  /* the palette the editor draws with: set by the app per tab (a level's palette, ...) */
+  let curPal = null, curKey = "", curShade = null;
+  function setPal(colors, shade) {
+    curPal = colors; curShade = shade || null;
+    curKey = (colors ? colors.map(c => c.join("")).join("") : "") + "|" + (shade ? shade.join(",") : "");
+  }
+  function rgbOf(LAY, i) { const p = (curPal || LAY.pal)[i]; return [p[0] * 85, p[1] * 85, p[2] * 85]; }
   function css(LAY, i) { const [r, g, b] = rgbOf(LAY, i); return `rgb(${r},${g},${b})`; }
 
   /* draw rows onto a canvas context at scale s */
@@ -20,7 +26,7 @@
         continue;
       }
       let i = HEX.indexOf(c);
-      if (opts.dark) i = LAY.dark[i];
+      if (opts.dark) i = (opts.shade || curShade || LAY.dark)[i];
       if (opts.flash) i = 3;
       ctx.fillStyle = css(LAY, i);
       ctx.fillRect(ox + x * s, oy + y * s, s, s);
@@ -36,7 +42,7 @@
 
   function nearest(LAY, r, g, b) {
     let best = 0, bd = 1e9;
-    LAY.pal.forEach((p, i) => {
+    (curPal || LAY.pal).forEach((p, i) => {
       const d = (p[0] * 85 - r) ** 2 + (p[1] * 85 - g) ** 2 + (p[2] * 85 - b) ** 2;
       if (d < bd) { bd = d; best = i; }
     });
@@ -82,7 +88,7 @@
       id.data[o] = R; id.data[o + 1] = G; id.data[o + 2] = B; id.data[o + 3] = 255;
     }));
     x.putImageData(id, 0, 0);
-    c.toBlob(b => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = name + ".png"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); });
+    c.toBlob(b => { if (root.App && App.downloadBlob) return App.downloadBlob(b, name + ".png", "image/png"); const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = name + ".png"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); });
   }
 
   /* editor(opts): {LAY, rows, transparent, scale, preview: "tile"|"wall"|"sprite"|"sky"|null, onCommit(rows), name} */
@@ -258,6 +264,6 @@
     t.textContent = msg; t.className = "show " + (kind || "");
     clearTimeout(toast.tm); toast.tm = setTimeout(() => { t.className = ""; }, 2600);
   }
-  root.Pix = { editor, thumb, paint, css, rgbOf, importPNG, exportPNG };
+  root.Pix = { editor, thumb, paint, css, rgbOf, importPNG, exportPNG, setPal, nearest, palKey: () => curKey, pal: () => curPal };
   root.h = h; root.toast = toast;
 })(typeof globalThis !== "undefined" ? globalThis : this);

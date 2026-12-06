@@ -782,11 +782,24 @@ POSEBANK0 = 2                         # 22 camera poses: ray lists, billboard + 
 CONTENTBANK = POSEBANK0 + NPOSE       # 24: content tables + all text (slot 2 while the game runs)
 DATABANK = CONTENTBANK + 1            # 25: title / ending logos, maps, minimap tiles
 MUSICBANK = DATABANK + 1              # 26: songs (mapped in by the VBlank interrupt)
-SPRBANK = MUSICBANK + 1               # 27+: billboard sprites, 8 frames per bank
+TITLEBANK = MUSICBANK + 1             # 27: THE END, and the title logo / image runs or title picture
+SPRBANK = TITLEBANK + 1               # 28+: billboard sprites, 8 frames per bank
 NSPRBANK = (len(SPRITES) + 7) // 8
-THEMEBANK0 = SPRBANK + NSPRBANK       # per texture set: floor bank, wall bank, door bank
-THEMEBANK = {tn: THEMEBANK0 + 3 * i for i, tn in enumerate(THEME_NAMES)}
-NBANKS = THEMEBANK0 + 3 * len(THEME_NAMES)
+THEMEBANK0 = SPRBANK + NSPRBANK       # per texture set: its floor bank (floors, ceilings, sky)
+FLOORBANK = {tn: THEMEBANK0 + i for i, tn in enumerate(THEME_NAMES)}
+# walls are pre-shaded with a palette's shading map, so each (texture set,
+# palette) pair a level uses gets its own wall + door banks
+_pal0 = (getattr(C, "PALETTES", None) or [dict(id="DEFAULT")])[0]["id"]
+COMBOS = []
+for L in C.LEVELS:
+    cmb = (L["theme"], L.get("palette", _pal0))
+    if cmb not in COMBOS:
+        COMBOS.append(cmb)
+WALLBANK0 = THEMEBANK0 + len(THEME_NAMES)
+WALLBANK = {cmb: WALLBANK0 + 2 * i for i, cmb in enumerate(COMBOS)}
+LEVEL_BANKS = [[FLOORBANK[L["theme"]], WALLBANK[(L["theme"], L.get("palette", _pal0))],
+                WALLBANK[(L["theme"], L.get("palette", _pal0))] + 1] for L in C.LEVELS]
+NBANKS = WALLBANK0 + 2 * len(COMBOS)
 FIXED_BANKS = CONTENTBANK             # banks 0..23 (code + poses) never depend on content
 need(NBANKS <= 256, "ROM too big")
 
@@ -825,7 +838,7 @@ def build_floor_bank(T):
     return b
 
 
-def build_wall_bank(walls):
+def build_wall_bank(walls, shade):
     b = bytearray(BANK)
     for t, tex in enumerate(walls):
         for s in range(2):
@@ -835,7 +848,7 @@ def build_wall_bank(walls):
                     for r in range(32):
                         col = int(tex[r][c])
                         if s:
-                            col = DARK[col]
+                            col = shade[col]
                         b[base + c * 32 + r] = (col << 4) if par == 0 else col
     return b
 
@@ -1018,6 +1031,18 @@ FONT = {
 }
 FONTCHARS = " " + "".join(sorted(k for k in FONT))
 HUD_BASE = 384                   # first HUD tile in VRAM (tiles 0..383 = two view buffers)
+# the project may redraw the font (7x7 glyphs, drawn from column 1 of the tile)
+# and the HUD's background and frame tiles, and pick the text colours
+FONT_CFG = getattr(C, "FONT", None) or {}
+if FONT_CFG.get("glyphs"):
+    need(set(FONT_CFG["glyphs"]) == set(FONT), "FONT glyphs: one for each of " + "".join(sorted(FONT)))
+    for ch, rows in FONT_CFG["glyphs"].items():
+        need(len(rows) == 7 and all(len(r) == 7 and not set(r) - set("01") for r in rows), f"FONT glyph '{ch}': 7 rows of 7 bits")
+    FONT = {ch: list(rows) for ch, rows in FONT_CFG["glyphs"].items()}
+FONT_FG = FONT_CFG.get("fg", 15)
+FONT_SHADOW = FONT_CFG.get("shadow", 0)
+need(0 <= FONT_FG <= 15 and (FONT_SHADOW is None or 0 <= FONT_SHADOW <= 15), "FONT colours are palette slots 0-15")
+HUD_CFG = getattr(C, "HUD", None) or {}
 
 
 def planar_tile(px):
@@ -1033,23 +1058,9 @@ def planar_tile(px):
     return out
 
 
-def hud_tiles():
-    tiles = []
-    BG, FG = NAVY, CREAM
-    # 0: background
-    tiles.append(planar_tile([[BG] * 8 for _ in range(8)]))
-    # font glyphs (FONTCHARS order, starting at index 1)
-    for ch in FONTCHARS:
-        g = [[BG] * 8 for _ in range(8)]
-        if ch != ' ':
-            for y, row in enumerate(FONT[ch]):
-                for x, bit in enumerate(row):
-                    if bit == '1':
-                        g[y][x + 1] = FG
-                        if y + 1 < 8 and x + 2 < 8 and g[y + 1][x + 2] == BG:
-                            g[y + 1][x + 2] = BLACK  # drop shadow
-        tiles.append(planar_tile(g))
-    # frame pieces: TL, T, TR, L, R, BL, B, BR
+def default_frame_tiles():
+    """frame pieces TL, T, TR, L, R, BL, B, BR as 8x8 colour indices"""
+    BG = NAVY
     def frame(kind):
         g = [[BG] * 8 for _ in range(8)]
         for y in range(8):
@@ -1079,8 +1090,42 @@ def hud_tiles():
                         c = GRAY if (x in (4, 3) or y in (4, 3)) else DGRAY
                 g[y][x] = c
         return g
-    for k in ('TL', 'T', 'TR', 'L', 'R', 'BL', 'B', 'BR'):
-        tiles.append(planar_tile(frame(k)))
+    return [frame(k) for k in ('TL', 'T', 'TR', 'L', 'R', 'BL', 'B', 'BR')]
+
+
+def tile_rows(rows, what):
+    need(len(rows) == 8 and all(len(r) == 8 and not set(r) - set("0123456789abcdef") for r in rows), f"{what}: 8 rows of 8 palette digits")
+    return [["0123456789abcdef".index(c) for c in r] for r in rows]
+
+
+HUD_BG_TILE = tile_rows(HUD_CFG["bg"], "HUD background tile") if HUD_CFG.get("bg") else [[NAVY] * 8 for _ in range(8)]
+if HUD_CFG.get("frame"):
+    need(len(HUD_CFG["frame"]) == 8, "HUD frame: 8 tiles (TL, T, TR, L, R, BL, B, BR)")
+    FRAME_TILES = [tile_rows(t, "HUD frame tile") for t in HUD_CFG["frame"]]
+else:
+    FRAME_TILES = default_frame_tiles()
+
+
+def hud_tiles():
+    tiles = []
+    FG = FONT_FG
+    # 0: background
+    tiles.append(planar_tile(HUD_BG_TILE))
+    # font glyphs (FONTCHARS order, starting at index 1), over the background tile
+    for ch in FONTCHARS:
+        g = [r[:] for r in HUD_BG_TILE]
+        ink = [[False] * 8 for _ in range(8)]
+        if ch != ' ':
+            for y, row in enumerate(FONT[ch]):
+                for x, bit in enumerate(row):
+                    if bit == '1' and x + 1 < 8:
+                        g[y][x + 1] = FG
+                        ink[y][x + 1] = True
+                        if FONT_SHADOW is not None and y + 1 < 8 and x + 2 < 8 and not ink[y + 1][x + 2]:
+                            g[y + 1][x + 2] = FONT_SHADOW  # drop shadow
+        tiles.append(planar_tile(g))
+    for t in FRAME_TILES:                    # frame pieces: TL, T, TR, L, R, BL, B, BR
+        tiles.append(planar_tile(t))
     # target arrow (hardware sprite, colour 0 = transparent): a bold down-pointer
     rows = ["01111110", "12222221", "01222210", "00122100", "00011000", "00000000", "00000000", "00000000"]
     arrow = [[[0, DRED, WHITE][int(c)] for c in r] for r in rows]
@@ -1102,7 +1147,8 @@ T_ARROW = T_FRAME + 8
 # 192-line display never shows (tiles 496..503)
 MM_TILES = (list(range(HUD_BASE + len(HUD), 448)) + list(range(496, 504)))[:9]
 need(len(MM_TILES) == 9, "no VRAM left for the minimap tiles")
-MMT_OFF = 0x2C00                          # in the data bank, 288 bytes per texture set
+# data bank layout: level maps, minimap tiles (288 bytes per texture set), HUD tiles
+MAPS_OFF, MMT_OFF, HUD_OFF = 0x0000, 0x0C00, 0x1A00
 
 
 def minimap_tiles(tn):
@@ -1213,13 +1259,91 @@ def logo_overlay(lines):
     return runs + [0xFF]
 
 
+# ----------------------------------------------------------------------------- palettes + title
+PALETTES = getattr(C, "PALETTES", None) or [dict(id="DEFAULT", colors=[list(c) for c in PAL])]
+PAL_IDS = [p["id"] for p in PALETTES]
+need(1 <= len(PALETTES) <= 8 and len(set(PAL_IDS)) == len(PAL_IDS), "1 to 8 palettes with unique ids")
+for p in PALETTES:
+    need(len(p["colors"]) == 16 and all(len(c) == 3 and all(0 <= v <= 3 for v in c) for c in p["colors"]),
+         f"palette {p['id']}: 16 colours of (r, g, b), each 0-3")
+SHADE = list(getattr(C, "SHADE", None) or DARK)       # east/west wall shading: slot -> darker slot
+PAL_SHADE = {}
+for p in PALETTES:
+    sh = list(p.get("shade") or SHADE)
+    need(len(sh) == 16 and all(0 <= v <= 15 for v in sh), f"palette {p['id']}: shading is 16 palette slots")
+    PAL_SHADE[p["id"]] = sh
+for L in C.LEVELS:
+    need(L.get("palette", PAL_IDS[0]) in PAL_IDS, f"level {L['id']}: unknown palette {L.get('palette')}")
+TITLE = dict(getattr(C, "TITLE", None) or dict(mode="text"))
+need(TITLE["mode"] in ("text", "image", "picture"), "TITLE mode: text, image or picture")
+need(TITLE.get("palette", PAL_IDS[0]) in PAL_IDS, "TITLE: unknown palette")
+TITLE_MODES = {"text": 0, "image": 0, "picture": 1}
+PIC_MAX_TILES = 384                       # the two view buffers' tiles; the HUD's stay
+
+
+def pal_bytes(colors):
+    return bytes(r | (g << 2) | (b << 4) for r, g, b in colors)
+
+
+def image_runs(rows):
+    """a 64x48 title image ('.' = see-through) -> stamp runs (x, y, len, colour)"""
+    need(len(rows) == 48 and all(len(r) == 64 for r in rows), "TITLE image: 64x48")
+    out = []
+    for y, r in enumerate(rows):
+        x = 0
+        while x < 64:
+            if r[x] == ".":
+                x += 1
+                continue
+            n = 1
+            while x + n < 64 and r[x + n] == r[x]:
+                n += 1
+            out += [x, y, n, "0123456789abcdef".index(r[x])]
+            x += n
+    return out + [0xFF]
+
+
+def picture_blob(pic):
+    """a 256x192 picture -> tile count, palette, name table, tiles (flips shared)"""
+    rows = pic["rows"]
+    need(len(rows) == 192 and all(len(r) == 256 for r in rows), "TITLE picture: 256x192")
+    need(len(pic["colors"]) == 16, "TITLE picture: 16 colours")
+    px = [["0123456789abcdef".index(c) for c in r] for r in rows]
+    tiles, seen, names = [], {}, []
+    for ty in range(24):
+        for tx in range(32):
+            t = tuple(tuple(px[ty * 8 + y][tx * 8:tx * 8 + 8]) for y in range(8))
+            hit = None
+            for fl, v in ((0, t), (0x200, tuple(r[::-1] for r in t)), (0x400, t[::-1]), (0x600, tuple(r[::-1] for r in t[::-1]))):
+                if v in seen:
+                    hit = seen[v] | fl
+                    break
+            if hit is None:
+                seen[t] = len(tiles)
+                tiles.append(t)
+                hit = len(tiles) - 1
+            names.append(hit)
+    need(len(tiles) <= PIC_MAX_TILES, f"title picture needs {len(tiles)} different tiles; the limit is {PIC_MAX_TILES} - simplify it")
+    out = bytearray([len(tiles) & 255, len(tiles) >> 8]) + pal_bytes(pic["colors"])
+    for n in names:
+        out += bytes([n & 255, n >> 8])
+    for t in tiles:
+        out += planar_tile([list(r) for r in t])
+    return out
+
+
 LOGO_LINES = C.TEXT.get("logo", ["SMS", "DUNGEON"])
 need(1 <= len(LOGO_LINES) <= 2 and all(1 <= len(t) <= 10 and not set(t) - set(FONT) - {" "} for t in LOGO_LINES),
      "TEXT logo: 1 or 2 lines of at most 10 font characters")
-LOGO = logo_overlay(list(zip(LOGO_LINES, [3, 20] if len(LOGO_LINES) == 2 else [12])))
 THE_END = logo_overlay([("THE END", 16)])
-LOGO_OFF, END_OFF, MAPS_OFF = 0x0000, 0x1000, 0x2000     # data bank layout
-assert len(LOGO) <= END_OFF and len(THE_END) <= 0x1000
+END_OFF, LOGO_OFF = 0x0000, 0x0800                         # title bank layout
+if TITLE["mode"] == "text":
+    LOGO = logo_overlay(list(zip(LOGO_LINES, [3, 20] if len(LOGO_LINES) == 2 else [12])))
+elif TITLE["mode"] == "image":
+    LOGO = image_runs(TITLE["image"])
+else:
+    LOGO = picture_blob(TITLE["picture"])
+need(len(THE_END) <= LOGO_OFF and LOGO_OFF + len(LOGO) <= BANK, "title art too big")
 
 # ----------------------------------------------------------------------------- emit
 def c_array(name, data, typ="unsigned char", per=16):
@@ -1258,7 +1382,8 @@ HDR_SCALARS = ["magic0", "magic1", "version", "pad3", "nlevels", "nkinds", "nmon
                "start_l", "start_x", "start_y", "start_f", "pl_hp", "pl_mp", "pl_atk", "pl_def", "pl_keys",
                "lv_hp", "lv_mp", "lv_atk", "lv_def", "max_level", "heal_mp", "heal_base", "heal_lv",
                "fire_mp", "fire_base", "fire_lv", "loot_item", "loot_one_in",
-               "mus_title", "mus_battle", "mus_boss", "mus_victory", "mus_gameover", "mus_ending", "nsfx", "nsongs"]
+               "mus_title", "mus_battle", "mus_boss", "mus_victory", "mus_gameover", "mus_ending", "nsfx", "nsongs",
+               "title_mode", "title_pal"]
 HDR_PTRS = ["text_intro", "text_map", "text_ending0", "text_ending1", "text_ending2", "heal_label", "fire_label",
             "ev_script", "scr_ops"]
 MONDEF = 25                                          # 6 string pointers + 13 bytes
@@ -1272,7 +1397,7 @@ CONTENT_TABLES = [                                    # name, element size, coun
     ("dec_start", 1, MAX_LEVELS + 1), ("dec_kind", 1, MAX_DECOR), ("dec_cell", 1, MAX_DECOR),
     ("level_name", 2, MAX_LEVELS), ("level_music", 1, MAX_LEVELS), ("level_theme", 1, MAX_LEVELS),
     ("level_open", 1, MAX_LEVELS),
-    ("theme_kinds", 128, MAX_THEMES), ("theme_mapcol", 32, MAX_THEMES), ("theme_bank", 3, MAX_THEMES),
+    ("theme_kinds", 128, MAX_THEMES), ("theme_mapcol", 32, MAX_THEMES), ("level_bank", 3, MAX_LEVELS),
     ("weapon_name", 2, MAX_WEAP), ("armor_name", 2, MAX_ARMOR), ("weapon_atk", 1, MAX_WEAP), ("armor_def", 1, MAX_ARMOR),
     ("weapon_cost", 2, MAX_WEAP), ("armor_cost", 2, MAX_ARMOR),
     ("cons_name", 2, MAX_CONS), ("cons_hud", 2, MAX_CONS), ("cons_use", 2, MAX_CONS), ("cons_hp", 1, MAX_CONS),
@@ -1282,6 +1407,7 @@ CONTENT_TABLES = [                                    # name, element size, coun
     ("msg_tab", 2, MAX_MSG),
     ("sfx_tab", 8, MAX_SFX),
     ("scr_op_start", 2, 5),
+    ("pal_tab", 16, 8), ("level_pal", 1, MAX_LEVELS),
 ]
 CT_HDR = 64
 
@@ -1360,6 +1486,12 @@ def pack_content():
         put1(nm, v)
     for r in SONG_ROLES:
         put1("mus_" + r.lower(), SONG_NAMES.index(MUSIC_ROLE[r]))
+    put1("title_mode", TITLE_MODES[TITLE["mode"]])
+    put1("title_pal", PAL_IDS.index(TITLE.get("palette", PAL_IDS[0])))
+    for i, p in enumerate(PALETTES):
+        o = LAYOUT["pal_tab"][0] + i * 16
+        b[o:o + 16] = pal_bytes(p["colors"])
+    put("level_pal", [PAL_IDS.index(L.get("palette", PAL_IDS[0])) for L in C.LEVELS])
     put1("scr_ops", 0x8000 + scr_at)
     put1("ev_script", 0x8000 + ev_at)
     put("scr_op_start", starts)
@@ -1418,8 +1550,9 @@ def pack_content():
         b[o:o + 128] = bytes(THEME[tn]["kinds"])
         o = LAYOUT["theme_mapcol"][0] + i * 32
         b[o:o + 32] = bytes(THEME[tn]["mapcol"])
-        o = LAYOUT["theme_bank"][0] + i * 3
-        b[o:o + 3] = bytes(THEMEBANK[tn] + j for j in range(3))
+    for i, lb in enumerate(LEVEL_BANKS):
+        o = LAYOUT["level_bank"][0] + i * 3
+        b[o:o + 3] = bytes(lb)
     put("weapon_name", [S(w[0]) for w in C.WEAPONS]); put("armor_name", [S(a[0]) for a in C.ARMORS])
     put("weapon_atk", [w[1] for w in C.WEAPONS]); put("armor_def", [a[1] for a in C.ARMORS])
     put("weapon_cost", [w[2] for w in C.WEAPONS]); put("armor_cost", [a[2] for a in C.ARMORS])
@@ -1447,6 +1580,7 @@ def pack_content():
 def content_header():
     """gen.h part: the content bank layout as macros (read straight from slot 2)"""
     H = [f"#define CONTENT_BANK {CONTENTBANK}", f"#define DATA_BANK {DATABANK}", f"#define MUSIC_BANK {MUSICBANK}",
+         f"#define TITLE_BANK {TITLEBANK}",
          f"#define SPR_BANK {SPRBANK}"]
     for nm, v in (("MAX_LEVELS", MAX_LEVELS), ("MAX_THEMES", MAX_THEMES), ("MAX_KINDS", MAX_KINDS),
                   ("MAX_MON", MAX_MON), ("MAX_EV", MAX_EV), ("MAX_OBJ", MAX_OBJ), ("MAX_CONS", MAX_CONS),
@@ -1461,7 +1595,7 @@ def content_header():
                  heal_mp="HEAL_MP", heal_base="HEAL_BASE", heal_lv="HEAL_LV", fire_mp="FIRE_MP",
                  fire_base="FIRE_BASE", fire_lv="FIRE_LV", loot_item="LOOT_ITEM", loot_one_in="LOOT_ONE_IN",
                  mus_title="MUS_TITLE", mus_battle="MUS_BATTLE", mus_boss="MUS_BOSS", mus_victory="MUS_VICTORY",
-                 mus_gameover="MUS_GAMEOVER", mus_ending="MUS_ENDING")
+                 mus_gameover="MUS_GAMEOVER", mus_ending="MUS_ENDING", title_mode="TITLE_MODE", title_pal="TITLE_PAL")
     for n, a in alias.items():
         H.append(f"#define {a} CB8(0x{LAYOUT[n][0]:02X})")
     ptr = dict(text_intro="text_intro", text_map="text_map", heal_label="HEAL_LABEL", fire_label="FIRE_LABEL")
@@ -1489,7 +1623,8 @@ def content_header():
     H.append(f"#define M_DOOR {DOOR_B}\n#define M_LOCKED {LOCKED_B}\n#define M_STAIRS {STAIRS_B}\n#define M_SECRET {SECRET_B}")
     for i, k in enumerate(SFX_FIXED):
         H.append(f"#define SND_{k} {i}")
-    H.append("#define MAP_DATA (0x8000 + 0x2000)        /* level maps, 256 bytes each, in DATA_BANK */")
+    H.append(f"#define MAP_DATA (0x8000 + 0x{MAPS_OFF:04X})        /* level maps, 256 bytes each, in DATA_BANK */")
+    H.append(f"#define HUD_DATA (0x8000 + 0x{HUD_OFF:04X})        /* HUD tiles (background, font, frame, arrow), DATA_BANK */")
     return "\n".join(H) + "\n"
 
 
@@ -1563,8 +1698,8 @@ def build_music_bank():
 def write_meta():
     """what tools/simrender.py and the tests need to know about this build"""
     import json
-    meta = dict(levels=[dict(id=L["id"], name=L["name"], banks=[THEMEBANK[L["theme"]] + i for i in range(3)],
-                             kinds=THEME[L["theme"]]["kinds"]) for L in C.LEVELS],
+    meta = dict(levels=[dict(id=L["id"], name=L["name"], banks=LEVEL_BANKS[li],
+                             kinds=THEME[L["theme"]]["kinds"]) for li, L in enumerate(C.LEVELS)],
                 kinds={k: dict(id=OBJKIND[k], cls=KIND_CLS[k], frame=KIND_FRAME[k]) for k in KINDS},
                 maps=[list(lb) for lb in LEVEL_BYTES], spr_bank=SPRBANK, pose_bank0=POSEBANK0, messages=MESSAGES,
                 objects=[(k, li, x, y, n) for li, L in enumerate(C.LEVELS) for k, x, y, n in L.get("objects", [])],
@@ -1573,20 +1708,29 @@ def write_meta():
                 view=[VIEW_TX, VIEW_TY], minimap=list(MM), mm_tiles=MM_TILES,
                 font=FONTCHARS, t_font=T_FONT, t_bg=T_BG, t_frame=T_FRAME,
                 screen_ops={nm: screen_ops(nm) for nm in SCREEN_NAMES}, screen_rows={nm: SCR[nm] for nm in SCREEN_NAMES},
-                screens={nm: dict(fields=SCR_INFO[nm]["fields"]) for nm in SCREEN_NAMES})
+                screens={nm: dict(fields=SCR_INFO[nm]["fields"]) for nm in SCREEN_NAMES},
+                palettes=[list(pal_bytes(p["colors"])) for p in PALETTES],
+                level_pal=[PAL_IDS.index(L.get("palette", PAL_IDS[0])) for L in C.LEVELS])
     with open(os.path.join(OUT, "meta.json"), "w") as f:
         json.dump(meta, f, indent=1)
 
 
 def build_data_bank():
     db = bytearray(BANK)                      # misc data bank (mapped into slot 2 on demand)
-    db[LOGO_OFF:LOGO_OFF + len(LOGO)] = bytes(LOGO)
-    db[END_OFF:END_OFF + len(THE_END)] = bytes(THE_END)
     maps = bytes(b for lb in LEVEL_BYTES for b in lb)
     db[MAPS_OFF:MAPS_OFF + len(maps)] = maps
     for i, tn in enumerate(THEME_NAMES):
         db[MMT_OFF + i * 288:MMT_OFF + (i + 1) * 288] = minimap_tiles(tn)
+    hud = b"".join(HUD)
+    db[HUD_OFF:HUD_OFF + len(hud)] = hud
     return db
+
+
+def build_title_bank():
+    tb = bytearray(BANK)
+    tb[END_OFF:END_OFF + len(THE_END)] = bytes(THE_END)
+    tb[LOGO_OFF:LOGO_OFF + len(LOGO)] = bytes(LOGO)
+    return tb
 
 
 def content_banks():
@@ -1595,11 +1739,14 @@ def content_banks():
     banks[CONTENTBANK], used = pack_content()
     banks[DATABANK] = build_data_bank()
     banks[MUSICBANK], mused = build_music_bank()
+    banks[TITLEBANK] = build_title_bank()
     for tn in THEME_NAMES:
         T = THEME[tn]
-        banks[THEMEBANK[tn]] = build_floor_bank(T)
-        banks[THEMEBANK[tn] + 1] = build_wall_bank(T["wall_a"])
-        banks[THEMEBANK[tn] + 2] = build_wall_bank(T["wall_b"])
+        banks[FLOORBANK[tn]] = build_floor_bank(T)
+    for (tn, pid), wb in WALLBANK.items():
+        shade = PAL_SHADE[pid]
+        banks[wb] = build_wall_bank(THEME[tn]["wall_a"], shade)
+        banks[wb + 1] = build_wall_bank(THEME[tn]["wall_b"], shade)
     for i in range(NSPRBANK):
         banks[SPRBANK + i] = build_sprite_bank(i * 8)
     return banks, used, mused
@@ -1658,10 +1805,9 @@ def main():
         f.write(f"#define BB_TABLE (0x8000+0x{BB_OFF:04X})\n#define BB_DA0 ({BB_DA0})\n#define BB_DA1 {BB_DA1}\n")
         f.write(f"#define BB_DB0 ({BB_DB0})\n#define BB_DB1 {BB_DB1}\n#define BB_NA {BB_NA}\n")
         f.write(f'#define FONTCHARS "{FONTCHARS}"\n')
-        f.write("extern const unsigned char pal_bg[16];\nextern const unsigned char hud_tiles[];\n")
         f.write("extern const unsigned char view_nt[768];\n")
         f.write("extern const unsigned char glyph_tab[96];\n")
-        f.write(f"#define LOGO_RLE (0x8000+0x{LOGO_OFF:04X})\n#define THE_END_RLE (0x8000+0x{END_OFF:04X})\n")
+        f.write(f"#define LOGO_RLE (0x8000+0x{LOGO_OFF:04X})   /* TITLE_BANK: logo runs, or the title picture */\n#define THE_END_RLE (0x8000+0x{END_OFF:04X})\n")
         f.write(content_header())
         f.write("#endif\n")
     with open(os.path.join(OUT, "gen_nt.c"), "w") as f:     # bank 0: read by the VBlank flip
@@ -1677,8 +1823,6 @@ def main():
         f.write(c_array("mm_tile", MM_TILES, "unsigned int"))
     with open(os.path.join(OUT, "gen.c"), "w") as f:
         f.write('/* generated by tools/gen.py - do not edit */\n#include "gen.h"\n')
-        f.write(c_array("pal_bg", pal))
-        f.write(c_array("hud_tiles", list(hudbytes)))
         gt = [0] * 96                                    # ASCII 32..127 -> font tile
         for i, ch in enumerate(FONTCHARS):
             gt[ord(ch) - 32] = i
@@ -1695,12 +1839,14 @@ def write_layout():
     """what the browser editor needs to write the content banks itself"""
     import json
     lay = dict(bank=BANK, banks=dict(pose0=POSEBANK0, npose=NPOSE, content=CONTENTBANK, data=DATABANK,
-                                     music=MUSICBANK, sprite=SPRBANK, fixed=FIXED_BANKS),
+                                     music=MUSICBANK, title=TITLEBANK, sprite=SPRBANK, fixed=FIXED_BANKS),
                content=dict(hdr=CT_HDR, var=CT_VAR, fields={k: list(v) for k, v in LAYOUT.items()}, mondef=MONDEF),
                limits=dict(levels=MAX_LEVELS, themes=MAX_THEMES, kinds=MAX_KINDS, monsters=MAX_MON, events=MAX_EV,
                            objects=MAX_OBJ, decor=MAX_DECOR, weapons=MAX_WEAP, armors=MAX_ARMOR, cons=MAX_CONS,
                            xp=MAX_XP, messages=MAX_MSG, sfx=MAX_SFX, songs=MAX_SONGS, objects_per_level=MAX_VIS),
-               data=dict(logo=LOGO_OFF, end=END_OFF, maps=MAPS_OFF, mmt=MMT_OFF),
+               data=dict(maps=MAPS_OFF, mmt=MMT_OFF, hud=HUD_OFF), title=dict(end=END_OFF, art=LOGO_OFF, max_tiles=PIC_MAX_TILES),
+               max_palettes=8, hud_count=len(HUD),
+               frame_default=[["".join("0123456789abcdef"[v] for v in row) for row in t] for t in default_frame_tiles()],
                music=dict(songs=MUS_SONGS, notes=MUS_NOTES, low_midi=LOW_MIDI, clock=CLOCK),
                ops=OPS, sizes=SIZE_NAMES, size_vals=[list(C.SIZES[k]) for k in SIZE_NAMES],
                sfx_fixed=SFX_FIXED, song_roles=list(SONG_ROLES),

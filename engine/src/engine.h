@@ -47,7 +47,7 @@ extern unsigned char r_cx, r_cy, r_f, r_pose, r_buf, flip_buf;
 #define col_step ((unsigned int *)0xD900)   /* texture v step per row (8.8)           */
 #define col_q    ((unsigned char *)0xD980)  /* wall depth (q, bigger = nearer)        */
 
-void render_set_theme(unsigned char t);   /* the level's texture set + cell kinds */
+void render_set_theme(unsigned char t, unsigned char l);   /* level l's texture set + banks */
 extern unsigned char tex_fbank, tex_wbank, tex_wbank2;
 #define LVLSTATE     ((unsigned char *)0xDB00)
 #define LVLSTATE_LEN (MAX_LEVELS * 64)

@@ -93,6 +93,22 @@ canvas.map { image-rendering: pixelated; border-radius: 6px; cursor: crosshair; 
 .action .ctl { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
 .action .ctl input[type=text] { flex: 1; min-width: 160px; }
 .picking { outline: 2px dashed var(--accent); outline-offset: 3px; }
+.palstrip { display: grid; grid-template-columns: repeat(8, 7px); gap: 1px; flex: none; }
+.palstrip i { width: 7px; height: 7px; display: block; border-radius: 1px; }
+.palslots { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px 8px; }
+.palslots.small { display: flex; gap: 3px; }
+.palslots.small .big { width: 22px; height: 22px; }
+.pslot { display: flex; flex-direction: column; gap: 3px; font-size: 11px; }
+.pslot .big { height: 42px; border-radius: 6px; cursor: pointer; border: 1px solid var(--line2); }
+.pslot .big:hover { outline: 2px solid var(--accent); }
+.pslot select { font-size: 11px; padding: 1px 2px; }
+.smspick { display: grid; grid-template-columns: repeat(8, 30px); gap: 3px; }
+.smspick .sw { width: 30px; height: 30px; border-radius: 4px; cursor: pointer; border: 2px solid transparent; }
+.smspick .sw.on { border-color: #fff; }
+.glyphs { display: flex; flex-wrap: wrap; gap: 4px; }
+.gl { padding: 2px; border-radius: 4px; border: 2px solid transparent; cursor: pointer; line-height: 0; background: var(--panel2); }
+.gl.on { border-color: var(--accent); }
+.hudbox { display: grid; grid-template-columns: repeat(3, auto); gap: 4px; }
 .script .action .opname { font-size: 11px; color: var(--dim); min-width: 52px; }
 .script .action.block { grid-template-columns: 22px minmax(0, 1fr) auto; }
 .script .branch { margin: 6px 0 2px; padding: 4px 0 2px 10px; border-left: 2px solid var(--line2); }

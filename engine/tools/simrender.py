@@ -20,9 +20,10 @@ def arr(name):
     return [int(x, 16) for x in re.findall(r"0x[0-9A-F]+", m.group(1))]
 
 
-PAL = arr("pal_bg")
 import json
 META = json.load(open(os.path.join(G, "meta.json")))      # written by gen.py from content.py
+PAL = META["palettes"][0]                                 # SMS colour bytes of the first palette
+                                                          # (each level's own: META["level_pal"])
 SPR0 = META["spr_bank"]
 
 

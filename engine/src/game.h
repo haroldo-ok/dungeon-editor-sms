@@ -90,6 +90,10 @@ extern unsigned char last_msg, ending_pending;
 void run_script(unsigned int code, unsigned char ex, unsigned char ey);
 extern unsigned char quest_flags[4];
 void draw_inventory(void);
+/* hud.c: palettes, HUD tiles, title picture */
+void set_palette(unsigned char p);
+void load_hud_tiles(void);
+void show_title_picture(void);
 void open_automap(void);
 void after_load(void);
 #endif

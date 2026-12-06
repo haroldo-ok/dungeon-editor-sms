@@ -8,8 +8,8 @@
     const BANK = LAY.bank;
     const bank = n => R.banks[n] || rom.subarray(n * BANK, (n + 1) * BANK);
     const info = R.info, L = R.project.levels[li];
-    const tn = L.theme, T = info.THEME[tn], tb = info.THEMEBANK[tn];
-    const FB = bank(tb), WB = bank(tb + 1), WB2 = bank(tb + 2);
+    const tn = L.theme, T = info.THEME[tn], lb = info.LEVEL_BANKS[li];
+    const FB = bank(lb[0]), WB = bank(lb[1]), WB2 = bank(lb[2]);
     const CK = T.kinds, MAPL = opts.map || info.LEVEL_BYTES[li];
     const [DA0, DA1, DB0, DB1, NA] = LAY.bb;
     let objs = opts.objs;

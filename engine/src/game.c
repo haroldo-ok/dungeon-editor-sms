@@ -121,7 +121,8 @@ static void load_level_map(unsigned char l)
     } while (++i);
     minimap_tiles(t);                        /* recoloured per texture set      */
     CONTENT_ON();
-    render_set_theme(t);
+    render_set_theme(t, l);
+    set_palette(level_pal[l]);               /* each level picks a palette      */
 }
 
 static void engage(unsigned char i);
@@ -285,7 +286,7 @@ unsigned char dbg_level = 0xFF;      /* test hook: poke a level number to jump t
 static void stamp(unsigned int rle_addr)
 {
     const unsigned char *r = (const unsigned char *)rle_addr;
-    MAP_SLOT2(DATA_BANK);
+    MAP_SLOT2(TITLE_BANK);                   /* logo and THE END runs           */
     while (r[0] != 0xFF) {
         unsigned char x = r[0], n = r[2];
         while (n--) fb_px(x++, r[1], r[3]);
@@ -311,12 +312,24 @@ static void title_screen(void)
     if (TITLE_SKIP == 0x5A17) return;
     in_title = 1;
     music_play(MUS_TITLE);
-    draw_screen(S_TITLE);
-    poll_presses();
-    for (;;) {
-        render_stamped(9, 9, f, ROT[k], LOGO_RLE);
-        if (++k == 6) { k = 0; f = (f + 1) & 3; }
-        if (poll_presses() & (PORT_A_KEY_1 | PORT_A_KEY_2)) break;
+    if (TITLE_MODE) {                        /* a full-screen picture           */
+        show_title_picture();
+        poll_presses();
+        do { SMS_waitForVBlank(); sfx_update(); } while (!(poll_presses() & (PORT_A_KEY_1 | PORT_A_KEY_2)));
+        SMS_displayOff();
+        set_palette(level_pal[level]);
+        draw_static_hud();                   /* clear the picture, explore screen back */
+        SMS_displayOn();
+    } else {                                 /* a logo (text or image) over a slow turn */
+        set_palette(TITLE_PAL);
+        draw_screen(S_TITLE);
+        poll_presses();
+        for (;;) {
+            render_stamped(9, 9, f, ROT[k], LOGO_RLE);
+            if (++k == 6) { k = 0; f = (f + 1) & 3; }
+            if (poll_presses() & (PORT_A_KEY_1 | PORT_A_KEY_2)) break;
+        }
+        set_palette(level_pal[level]);
     }
     in_title = 0;
     SFX_PICKUP();
@@ -690,11 +703,10 @@ void main(void)
     frame_count = 0; last_flip = 0; last_action = 0;
     frames_rendered = 0;
     SMS_setFrameInterruptHandler(frame_isr);
-    SMS_loadBGPalette(pal_bg);
-    SMS_loadSpritePalette(pal_bg);
+    set_palette(0);
     SMS_setBackdropColor(10);
     SMS_VRAMmemset(0, 0, 384 * 32);
-    SMS_loadTiles(hud_tiles, T_BG, HUD_TILES * 32);
+    load_hud_tiles();
     SMS_initSprites();
     SMS_finalizeSprites();
     SMS_copySpritestoSAT();

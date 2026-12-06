@@ -49,7 +49,7 @@
 #define MM_Y 3
 #define MM_W 5
 #define MM_H 5
-#define MMT_DATA (0x8000 + 0x2C00)   /* minimap tiles, 288 bytes per texture set */
+#define MMT_DATA (0x8000 + 0x0C00)   /* minimap tiles, 288 bytes per texture set */
 extern const unsigned char scr_fld[NSCREENS * NFIELDS * 3];   /* x, y, width; x = 0xFF: absent */
 extern const unsigned char scr_mm[NSCREENS];
 extern const unsigned int mm_tile[9];
@@ -61,16 +61,15 @@ extern const unsigned int mm_tile[9];
 #define BB_DB1 12
 #define BB_NA 17
 #define FONTCHARS " !'+,-./0123456789:>?ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-extern const unsigned char pal_bg[16];
-extern const unsigned char hud_tiles[];
 extern const unsigned char view_nt[768];
 extern const unsigned char glyph_tab[96];
-#define LOGO_RLE (0x8000+0x0000)
-#define THE_END_RLE (0x8000+0x1000)
+#define LOGO_RLE (0x8000+0x0800)   /* TITLE_BANK: logo runs, or the title picture */
+#define THE_END_RLE (0x8000+0x0000)
 #define CONTENT_BANK 24
 #define DATA_BANK 25
 #define MUSIC_BANK 26
-#define SPR_BANK 27
+#define TITLE_BANK 27
+#define SPR_BANK 28
 #define MAX_LEVELS 12
 #define MAX_THEMES 12
 #define MAX_KINDS 64
@@ -118,13 +117,15 @@ extern const unsigned char glyph_tab[96];
 #define MUS_VICTORY CB8(0x23)
 #define MUS_GAMEOVER CB8(0x24)
 #define MUS_ENDING CB8(0x25)
-#define text_intro (*(const char * const *)(0x8000 + 0x28))
-#define text_map (*(const char * const *)(0x8000 + 0x2A))
-#define HEAL_LABEL (*(const char * const *)(0x8000 + 0x32))
-#define FIRE_LABEL (*(const char * const *)(0x8000 + 0x34))
-#define text_ending ((const char * const *)(0x8000 + 0x2C))
-#define ev_script (*(const unsigned char * const *)(0x8000 + 0x36))
-#define scr_ops (*(const unsigned char * const *)(0x8000 + 0x38))
+#define TITLE_MODE CB8(0x28)
+#define TITLE_PAL CB8(0x29)
+#define text_intro (*(const char * const *)(0x8000 + 0x2A))
+#define text_map (*(const char * const *)(0x8000 + 0x2C))
+#define HEAL_LABEL (*(const char * const *)(0x8000 + 0x34))
+#define FIRE_LABEL (*(const char * const *)(0x8000 + 0x36))
+#define text_ending ((const char * const *)(0x8000 + 0x2E))
+#define ev_script (*(const unsigned char * const *)(0x8000 + 0x38))
+#define scr_ops (*(const unsigned char * const *)(0x8000 + 0x3A))
 typedef struct {
     const char *name, *plural, *group, *attack, *death, *spell;
     unsigned char hp, atk, def, xp, gold, frame, cls, flags, run;
@@ -152,7 +153,7 @@ typedef struct {
 #define level_open ((const unsigned char *)(0x8000 + 0x09F1))
 #define theme_kinds ((const unsigned char *)(0x8000 + 0x09FD))
 #define theme_mapcol ((const unsigned char *)(0x8000 + 0x0FFD))
-#define theme_bank ((const unsigned char *)(0x8000 + 0x117D))
+#define level_bank ((const unsigned char *)(0x8000 + 0x117D))
 #define weapon_name ((const char * const *)(0x8000 + 0x11A1))
 #define armor_name ((const char * const *)(0x8000 + 0x11B1))
 #define weapon_atk ((const unsigned char *)(0x8000 + 0x11C1))
@@ -175,6 +176,8 @@ typedef struct {
 #define msg_tab ((const char * const *)(0x8000 + 0x126F))
 #define sfx_tab ((const unsigned char *)(0x8000 + 0x146D))
 #define scr_op_start ((const unsigned int *)(0x8000 + 0x14ED))
+#define pal_tab ((const unsigned char *)(0x8000 + 0x14F7))
+#define level_pal ((const unsigned char *)(0x8000 + 0x1577))
 #define MON(kind) (&mon_tab[(kind) - 1])
 #define OP_END 0
 #define OP_MSG 1
@@ -216,5 +219,6 @@ typedef struct {
 #define SND_HURT 5
 #define SND_HIT 6
 #define SND_WIN 7
-#define MAP_DATA (0x8000 + 0x2000)        /* level maps, 256 bytes each, in DATA_BANK */
+#define MAP_DATA (0x8000 + 0x0000)        /* level maps, 256 bytes each, in DATA_BANK */
+#define HUD_DATA (0x8000 + 0x1A00)        /* HUD tiles (background, font, frame, arrow), DATA_BANK */
 #endif

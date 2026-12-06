@@ -20,7 +20,7 @@ engine = dict(layout=lay, project=project,
               template=base64.b64encode(gzip.compress(template, 9, mtime=0)).decode(),
               wasm=base64.b64encode(wasm).decode())
 src = lambda f: open(os.path.join(HERE, "src", f)).read()
-js = "\n".join(src(f) for f in ["compiler.js", "render3d.js", "psg.js", "pixel.js", "emu.js", "app.js", "script_ed.js", "npcs.js", "levels.js",
+js = "\n".join(src(f) for f in ["compiler.js", "render3d.js", "psg.js", "pixel.js", "emu.js", "app.js", "looks.js", "title.js", "script_ed.js", "npcs.js", "levels.js",
                                  "themes.js", "actors.js", "items.js", "music.js", "screens.js", "play.js"])
 html = f"""<!DOCTYPE html>
 <html lang="en">

@@ -319,3 +319,53 @@ void minimap_tiles(unsigned char t)
     }
     mm_dirty = 1;
 }
+
+
+/* ---- palettes and the title picture ------------------------------------------
+   Palettes live in the content bank (pal_tab: 8 x 16 colours); each level and
+   the title pick one.  CRAM writes are paced so they are safe with the display
+   on, and di-guarded against the VBlank handler's use of the VDP latch.     */
+void set_palette(unsigned char p)
+{
+    const unsigned char *c = pal_tab + (p << 4);
+    unsigned char i;
+    __asm__("di");
+    VDP_CTRL3 = 0x00;
+    VDP_CTRL3 = 0xC0;                        /* CRAM 0: background, then sprites  */
+    for (i = 0; i < 32; i++) {
+        VDP_DATA3 = c[i & 15];
+        __asm__("nop"); __asm__("nop"); __asm__("nop"); __asm__("nop");
+    }
+    __asm__("ei");
+}
+
+/* the HUD tiles (background, font, frame, arrow) from the data bank */
+void load_hud_tiles(void)
+{
+    MAP_SLOT2(DATA_BANK);
+    __asm__("di");
+    SMS_loadTiles((const void *)HUD_DATA, T_BG, HUD_TILES * 32);
+    __asm__("ei");
+    CONTENT_ON();
+}
+
+/* a full-screen title picture (TITLE_BANK): tile count, palette, name table,
+   tiles.  It uses only the view buffers' tiles (0..383), so the HUD's stay. */
+void show_title_picture(void)
+{
+    const unsigned char *b = (const unsigned char *)LOGO_RLE;
+    unsigned int n;
+    unsigned char i;
+    SMS_displayOff();
+    MAP_SLOT2(TITLE_BANK);
+    n = b[0] | (b[1] << 8);
+    __asm__("di");
+    SMS_loadTiles(b + 18 + 1536, 0, n * 32);
+    SMS_loadTileMap(0, 0, b + 18, 1536);
+    VDP_CTRL3 = 0x00;
+    VDP_CTRL3 = 0xC0;
+    for (i = 0; i < 16; i++) VDP_DATA3 = b[2 + i];
+    __asm__("ei");
+    CONTENT_ON();
+    SMS_displayOn();
+}
